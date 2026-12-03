@@ -41,3 +41,6 @@ test-*/
 
 # Packaged tarballs (npm pack output)
 *.tgz
+
+# Local npm configuration (auth tokens — never commit)
+.npmrc
