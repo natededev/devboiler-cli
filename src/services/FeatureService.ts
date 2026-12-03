@@ -17,14 +17,17 @@ interface FeatureConfig {
 }
 
 /**
- * Absolute path to the DevBoiler SVG logo bundled with the CLI package.
- * Resolved at runtime from the compiled output location (dist/services/).
+ * Absolute path to the DevBoiler SVG logo bundled with the CLI package at
+ * assets/devboiler.svg. Resolved at runtime from the compiled output location
+ * (dist/services/), so it resolves correctly both inside the repository and
+ * from an installed copy of the npm package.
  * The SVG is copied into each scaffolded project as a static favicon asset.
  */
 const SVG_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
   '..',
   '..',
+  'assets',
   'devboiler.svg'
 );
 
@@ -68,15 +71,21 @@ export class FeatureService {
     const indexCssPath = path.join(this.projectPath, 'src', 'index.css');
     await fs.writeFile(indexCssPath, '');
 
-    // Delete leftover template assets from the scaffolded project
-    const viteSvgPath = path.join(this.projectPath, 'public', 'vite.svg');
-    if (await fs.pathExists(viteSvgPath)) {
-      await fs.remove(viteSvgPath);
-    }
-
-    const assetsDir = path.join(this.projectPath, 'src', 'assets');
-    if (await fs.pathExists(assetsDir)) {
-      await fs.remove(assetsDir);
+    // Delete leftover template assets from the scaffolded project. The
+    // defaults shift between create-vite releases (older templates ship
+    // public/vite.svg as the favicon; current ones ship public/icons.svg
+    // and a src/assets folder of demo images), so each entry is removed
+    // only when it actually exists.
+    const leftoverTemplateAssets = [
+      path.join('public', 'vite.svg'), // legacy default favicon
+      path.join('public', 'icons.svg'), // default demo icon sprite
+      path.join('src', 'assets'), // default demo images (react.svg, hero.png)
+    ];
+    for (const leftoverAsset of leftoverTemplateAssets) {
+      const leftoverAssetPath = path.join(this.projectPath, leftoverAsset);
+      if (await fs.pathExists(leftoverAssetPath)) {
+        await fs.remove(leftoverAssetPath);
+      }
     }
 
     // Strip src/App.tsx to a clean, minimal component
@@ -120,61 +129,94 @@ export class FeatureService {
 
   /**
    * Configure absolute path aliases (@ prefix pointing to src/)
-   * Modifies tsconfig.json and vite.config.ts
+   * Updates tsconfig.app.json (falling back to the root tsconfig.json for
+   * older templates) and adds resolve.alias to vite.config.ts
    */
   async configurePathAliases(): Promise<void> {
     logger.info('Configuring path aliases...');
-
-    // Update tsconfig.json
-    const tsconfigPath = path.join(this.projectPath, 'tsconfig.json');
-    if (await fs.pathExists(tsconfigPath)) {
-      const tsconfig = await fs.readJSON(tsconfigPath);
-      
-      // Ensure compilerOptions exists
-      if (!tsconfig.compilerOptions) {
-        tsconfig.compilerOptions = {};
-      }
-      
-      // Add path aliases
-      tsconfig.compilerOptions.paths = {
-        '@/*': ['./src/*']
-      };
-      
-      // Ensure baseUrl is set
-      tsconfig.compilerOptions.baseUrl = '.';
-
-      await fs.writeJSON(tsconfigPath, tsconfig, { spaces: 2 });
-    }
+    await this.writeTsconfigAliases();
 
     // Update vite.config.ts
     // Note: vite.config.ts runs in ESM mode where __dirname is not available.
-    // We use '/src' as a relative path which Vite resolves to the project root's /src directory.
+    // fileURLToPath(new URL(...)) is the upstream-recommended way to point an
+    // alias at an absolute file system path.
     const viteConfigPath = path.join(this.projectPath, 'vite.config.ts');
     if (await fs.pathExists(viteConfigPath)) {
       const viteConfig = await fs.readFile(viteConfigPath, 'utf-8');
-      
+
       // If resolve.alias is already configured, skip
       if (viteConfig.includes('resolve:')) {
         logger.success('Path aliases already configured in vite.config.ts');
         return;
       }
-      
+
       // Replace the defineConfig content to add resolve.alias
-      // '/src' is relative to the project root which is what Vite uses as the base
-      const updatedConfig = viteConfig.replace(
-        /plugins: \[react\(\)\]/,
-        `resolve: {
+      const updatedConfig = this.addImportToTsx(
+        viteConfig.replace(
+          /plugins: \[react\(\)\]/,
+          `resolve: {
       alias: {
-        '@': '/src',
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
       },
     },
     plugins: [react()]`
+        ),
+        "import { fileURLToPath } from 'node:url';\n"
       );
 
       await fs.writeFile(viteConfigPath, updatedConfig);
     }
 
     logger.success('Path aliases configured');
+  }
+
+  /**
+   * Write the '@/*' TypeScript path mapping into the tsconfig file that
+   * actually owns the compiler options for src/. Current create-vite
+   * templates split the root tsconfig.json into references plus
+   * tsconfig.app.json, so writing compilerOptions into the root file is a
+   * no-op for type-checking; older templates keep a single tsconfig.json.
+   */
+  private async writeTsconfigAliases(): Promise<void> {
+    const appTsconfigPath = path.join(this.projectPath, 'tsconfig.app.json');
+    const rootTsconfigPath = path.join(this.projectPath, 'tsconfig.json');
+
+    let tsconfigPath: string | undefined;
+    if (await fs.pathExists(appTsconfigPath)) {
+      tsconfigPath = appTsconfigPath;
+    } else if (await fs.pathExists(rootTsconfigPath)) {
+      tsconfigPath = rootTsconfigPath;
+    }
+
+    if (!tsconfigPath) {
+      logger.warning('No tsconfig found — skipping TypeScript path aliases');
+      return;
+    }
+
+    // tsconfig files can contain comments, so patch the raw text instead of
+    // round-tripping through JSON.parse
+    const tsconfig = await fs.readFile(tsconfigPath, 'utf-8');
+
+    if (tsconfig.includes('"paths"')) {
+      return;
+    }
+
+    const patched = tsconfig.replace(
+      /"compilerOptions":\s*\{/,
+      `"compilerOptions": {
+    "paths": { "@/*": ["./src/*"] },`
+    );
+
+    if (patched === tsconfig) {
+      logger.warning(
+        `No compilerOptions found in ${path.basename(
+          tsconfigPath
+        )} — skipping TypeScript path aliases`
+      );
+      return;
+    }
+
+    await fs.writeFile(tsconfigPath, patched);
   }
 
   /**
@@ -202,25 +244,13 @@ export class FeatureService {
         name: 'React Router',
         packages: ['react-router-dom'],
         devPackages: [],
-        files: {
-          'src/App.tsx': '',
-        },
+        files: {},
       },
       'eslint-prettier': {
         name: 'ESLint & Prettier',
         packages: [],
-        devPackages: [
-          'eslint',
-          'prettier',
-          'eslint-config-prettier',
-          'eslint-plugin-prettier',
-          '@types/eslint',
-        ],
-        files: {
-          '.eslintrc.cjs': this.getEslintConfig(),
-          '.prettierrc': this.getPrettierConfig(),
-          '.eslintignore': this.getEslintIgnore(),
-        },
+        devPackages: ['prettier', 'eslint-config-prettier'],
+        files: {},
       },
     };
   }
@@ -231,7 +261,9 @@ export class FeatureService {
   async addTailwind(): Promise<void> {
     const configs = this.getFeatureConfigs();
     const config = configs.tailwind;
-    if (!config) throw new Error('Tailwind config not found');
+    if (!config) {
+      throw new Error('Tailwind config not found');
+    }
     
     logger.info('Adding Tailwind CSS v4...');
 
@@ -247,7 +279,7 @@ export class FeatureService {
 
     // Update src/index.css with Tailwind v4 import directive
     const cssPath = path.join(this.projectPath, 'src', 'index.css');
-    await fs.writeFile(cssPath, config.files['src/index.css']!);
+    await fs.writeFile(cssPath, config.files['src/index.css'] ?? '');
 
     logger.success('Tailwind CSS v4 added successfully');
   }
@@ -270,13 +302,10 @@ export class FeatureService {
     }
 
     // Add the import statement after the last existing import
-    const importStatement = `import tailwindcss from '@tailwindcss/vite';\n`;
-    const lastImportIndex = config.lastIndexOf('import ');
-    const afterImportEnd = config.indexOf('\n', lastImportIndex);
-    config =
-      config.slice(0, afterImportEnd + 1) +
-      importStatement +
-      config.slice(afterImportEnd + 1);
+    config = this.addImportToTsx(
+      config,
+      `import tailwindcss from '@tailwindcss/vite';\n`
+    );
 
     // Inject tailwindcss() into the plugins array
     config = config.replace(
@@ -295,12 +324,31 @@ export class FeatureService {
   }
 
   /**
+   * Insert an import statement after the last existing import in a TypeScript
+   * source string. Falls back to prepending when no imports exist.
+   */
+  private addImportToTsx(config: string, importStatement: string): string {
+    const lastImportIndex = config.lastIndexOf('import ');
+    if (lastImportIndex === -1) {
+      return importStatement + config;
+    }
+    const afterImportEnd = config.indexOf('\n', lastImportIndex);
+    return (
+      config.slice(0, afterImportEnd + 1) +
+      importStatement +
+      config.slice(afterImportEnd + 1)
+    );
+  }
+
+  /**
    * Add Zustand to the project
    */
   async addZustand(): Promise<void> {
     const configs = this.getFeatureConfigs();
     const config = configs.zustand;
-    if (!config) throw new Error('Zustand config not found');
+    if (!config) {
+      throw new Error('Zustand config not found');
+    }
     
     logger.info('Adding Zustand...');
 
@@ -314,7 +362,7 @@ export class FeatureService {
     // Create store directory and file
     const storeDir = path.join(this.projectPath, 'src', 'store');
     await fs.ensureDir(storeDir);
-    await this.writeFile(path.join('src', 'store', 'counterStore.ts'), config.files['src/store/counterStore.ts']!);
+    await this.writeFile(path.join('src', 'store', 'counterStore.ts'), config.files['src/store/counterStore.ts'] ?? '');
 
     logger.success('Zustand added successfully');
   }
@@ -326,8 +374,10 @@ export class FeatureService {
   async addReactRouter(features: FeatureFlags): Promise<void> {
     const configs = this.getFeatureConfigs();
     const config = configs['react-router'];
-    if (!config) throw new Error('React Router config not found');
-    
+    if (!config) {
+      throw new Error('React Router config not found');
+    }
+
     logger.info('Adding React Router...');
 
     // Install packages
@@ -352,8 +402,10 @@ export class FeatureService {
   async addReactRouterWithZustand(features: FeatureFlags): Promise<void> {
     const configs = this.getFeatureConfigs();
     const config = configs['react-router'];
-    if (!config) throw new Error('React Router config not found');
-    
+    if (!config) {
+      throw new Error('React Router config not found');
+    }
+
     logger.info('Adding React Router with Zustand integration...');
 
     // Install packages (Zustand should already be installed)
@@ -371,13 +423,21 @@ export class FeatureService {
   }
 
   /**
-   * Add ESLint and Prettier to the project
+   * Add ESLint and Prettier to the project.
+   * The scaffolded template already ships an ESLint flat config
+   * (eslint.config.js) thanks to the --eslint flag passed to create-vite, so
+   * DevBoiler only layers Prettier on top: it installs
+   * prettier + eslint-config-prettier, preserves the upstream lint rules, and
+   * appends eslint-config-prettier so ESLint focuses on code quality while
+   * Prettier owns formatting.
    */
   async addEslintPrettier(): Promise<void> {
     const configs = this.getFeatureConfigs();
     const config = configs['eslint-prettier'];
-    if (!config) throw new Error('ESLint & Prettier config not found');
-    
+    if (!config) {
+      throw new Error('ESLint & Prettier config not found');
+    }
+
     logger.info('Adding ESLint & Prettier...');
 
     // Install dev packages
@@ -387,10 +447,44 @@ export class FeatureService {
       true
     );
 
-    // Write config files
-    await this.writeFile('.eslintrc.cjs', config.files['.eslintrc.cjs']!);
-    await this.writeFile('.prettierrc', config.files['.prettierrc']!);
-    await this.writeFile('.eslintignore', config.files['.eslintignore']!);
+    const eslintConfigPath = path.join(this.projectPath, 'eslint.config.js');
+
+    if (await fs.pathExists(eslintConfigPath)) {
+      // Keep the template's upstream ESLint rules untouched: move the
+      // original config aside and re-export it with eslint-config-prettier
+      // appended.
+      await fs.move(
+        eslintConfigPath,
+        path.join(this.projectPath, 'eslint.config.base.js')
+      );
+      await this.writeFile(
+        'eslint.config.js',
+        this.getPrettierMergedEslintConfig()
+      );
+    } else {
+      // Defensive fallback: the template shipped without an ESLint flat
+      // config, so generate the standard config used by create-vite's ESLint
+      // variant and install the stack it references.
+      await this.packageManagerService.addPackages(
+        [
+          'eslint',
+          '@eslint/js',
+          'globals',
+          'typescript-eslint',
+          'eslint-plugin-react-hooks',
+          'eslint-plugin-react-refresh',
+        ],
+        this.projectPath,
+        true
+      );
+      await this.writeFile('eslint.config.js', this.getEslintFlatConfig());
+    }
+
+    await this.writeFile('.prettierrc', this.getPrettierConfig());
+
+    // Expose a `format` script so the "npm run format" hint printed by the
+    // create command maps to a real script in the generated project
+    await this.addFormatScript();
 
     logger.success('ESLint & Prettier added successfully');
   }
@@ -402,6 +496,36 @@ export class FeatureService {
     const fullPath = path.join(this.projectPath, filePath);
     await fs.ensureDir(path.dirname(fullPath));
     await fs.writeFile(fullPath, content);
+  }
+
+  /**
+   * Add a `format` script to the generated project's package.json so the
+   * "npm run format" advice printed at the end of `devboiler create` is
+   * backed by an actual script. No-op when the script already exists.
+   */
+  private async addFormatScript(): Promise<void> {
+    const packageJsonPath = path.join(this.projectPath, 'package.json');
+    if (!(await fs.pathExists(packageJsonPath))) {
+      logger.warning('package.json not found — skipping format script');
+      return;
+    }
+
+    const packageJson: Record<string, unknown> = await fs.readJson(
+      packageJsonPath
+    );
+    const scripts = (packageJson.scripts ?? {}) as Record<string, string>;
+
+    if (scripts.format) {
+      return;
+    }
+
+    packageJson.scripts = {
+      ...scripts,
+      format: 'prettier --write .',
+    };
+
+    await fs.writeJson(packageJsonPath, packageJson, { spaces: 2 });
+    logger.info('Added "format" script to package.json');
   }
 
   // ==================== Snippet Generators ====================
@@ -757,7 +881,6 @@ export default App;
     const badgeListClass = tw ? ` className="${css.badgeList}"` : '';
     const counterValueClass = tw ? ` className="${css.counterValue}"` : '';
     const buttonGroupClass = tw ? ` className="${css.buttonGroup}"` : '';
-    const buttonClass = tw ? ` className="${css.button}"` : '';
     const bodyClass = tw ? ` className="${css.body}"` : '';
     const archClass = tw ? ` className="${css.architecture}"` : '';
     const tipClass = tw ? ` className="${css.tip}"` : '';
@@ -852,40 +975,51 @@ export default App;
 `;
   }
 
-  private getEslintConfig(): string {
-    return `module.exports = {
-  env: {
-    browser: true,
-    es2021: true,
-    node: true,
-  },
-  extends: [
-    'eslint:recommended',
-    'plugin:react/recommended',
-    'plugin:@typescript-eslint/recommended',
-    'plugin:react-hooks/recommended',
-    'prettier',
-  ],
-  parser: '@typescript-eslint/parser',
-  parserOptions: {
-    ecmaFeatures: {
-      jsx: true,
+  /**
+   * ESLint flat config that re-exports the template's upstream rules with
+   * eslint-config-prettier appended, so Prettier handles formatting.
+   */
+  private getPrettierMergedEslintConfig(): string {
+    return `import baseConfig from './eslint.config.base.js'
+import eslintConfigPrettier from 'eslint-config-prettier'
+
+export default [
+  ...(Array.isArray(baseConfig) ? baseConfig : [baseConfig]),
+  eslintConfigPrettier,
+]
+`;
+  }
+
+  /**
+   * Standalone ESLint flat config mirroring create-vite's react-ts template
+   * (with eslint-config-prettier appended). Only used as a defensive fallback
+   * when the scaffolded template shipped without an eslint.config.js.
+   */
+  private getEslintFlatConfig(): string {
+    return `import js from '@eslint/js'
+import globals from 'globals'
+import reactHooks from 'eslint-plugin-react-hooks'
+import reactRefresh from 'eslint-plugin-react-refresh'
+import tseslint from 'typescript-eslint'
+import { defineConfig, globalIgnores } from 'eslint/config'
+import eslintConfigPrettier from 'eslint-config-prettier'
+
+export default defineConfig([
+  globalIgnores(['dist']),
+  {
+    files: ['**/*.{ts,tsx}'],
+    extends: [
+      js.configs.recommended,
+      tseslint.configs.recommended,
+      reactHooks.configs.flat.recommended,
+      reactRefresh.configs.vite,
+    ],
+    languageOptions: {
+      globals: globals.browser,
     },
-    ecmaVersion: 'latest',
-    sourceType: 'module',
   },
-  plugins: ['react', '@typescript-eslint', 'prettier'],
-  rules: {
-    'prettier/prettier': 'error',
-    'react/react-in-jsx-scope': 'off',
-    '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
-  },
-  settings: {
-    react: {
-      version: 'detect',
-    },
-  },
-};
+  eslintConfigPrettier,
+])
 `;
   }
 
@@ -904,11 +1038,4 @@ export default App;
 `;
   }
 
-  private getEslintIgnore(): string {
-    return `node_modules
-dist
-build
-coverage
-`;
-  }
 }

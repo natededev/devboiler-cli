@@ -1,4 +1,5 @@
-import ora, { Ora } from 'ora';
+import ora from 'ora';
+import type { Ora } from 'ora';
 
 /**
  * Spinner utility for displaying loading states

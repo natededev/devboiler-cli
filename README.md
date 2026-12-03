@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./devboiler.svg" width="120" height="120" alt="devboiler logo" />
+<img src="./assets/devboiler.svg" width="120" height="120" alt="devboiler logo" />
 
 # DevBoiler
 
@@ -21,13 +21,13 @@ DevBoiler is an open-source command-line orchestration engine engineered to init
 
 Unlike traditional template generators that pull downstream repository clones containing unvetted configurations, DevBoiler utilizes a direct, programmatic compilation layer modeled after enterprise pipeline primitives.
 
-### Zero Dependency Footprint
+### Zero-Bloat Generated Output
 
-The CLI operates exclusively on essential runtime primitives. Scaffolded environments contain only the explicitly declared packages requested by the operator.
+Projects scaffolded by DevBoiler declare nothing beyond the official React + Vite + TypeScript template and the optional features you explicitly select — no wrapper libraries, no hidden runtimes, no leftovers. (DevBoiler itself is a small Node package with a handful of dependencies; those belong to the CLI and never end up in your generated project's `package.json`.)
 
-### Atomic Rollback Architecture
+### Error Rollback
 
-File system executions are transactional. If an installation runtime error or network interruption occurs mid-process, the engine safely halts execution and recursively sweeps the targeted workspace directory to prevent artifact corruption.
+Each `create` run is treated as a single workflow: if any step fails (a command exits with a non-zero code or a file operation is rejected), the partially generated project directory is deleted before the CLI exits, so you never inherit a half-configured workspace. Note: this rollback triggers on errors — killing the process yourself (e.g. Ctrl+C) interrupts it immediately and may leave the partial directory behind.
 
 ### Native Compilation Pipelines
 
@@ -44,6 +44,44 @@ Launch the interactive setup wizard globally instantly without installation:
 ```bash
 npx devboiler create
 ```
+
+---
+
+## ✅ Requirements
+
+- Node.js `>= 18`
+- A supported package manager: npm (bundled with Node.js), pnpm, or yarn
+- Network access — scaffolding runs `create-vite@latest` and installs packages from the npm registry
+- Optional: git — recommended for version control and reported by `devboiler doctor`
+
+---
+
+## 🧱 What it generates
+
+Every project starts from the official `create-vite` React + TypeScript template. Its demo content is purged (default styling, demo components, and unused logo/icon assets), `@` path aliases are preconfigured, and the app is rebranded with a DevBoiler favicon and title:
+
+```
+my-app/
+├── index.html                     # Rebranded title + favicon
+├── public/
+│   └── favicon.svg                # DevBoiler logo
+├── src/
+│   ├── App.tsx                    # Minimal starter (or routed dashboard)
+│   ├── index.css                  # Empty (or Tailwind entry point)
+│   ├── main.tsx
+│   └── store/
+│       └── counterStore.ts        # --add-zustand: typed example store
+├── eslint.config.js               # --add-eslint-prettier: flat config (upstream rules + Prettier)
+├── eslint.config.base.js          # --add-eslint-prettier: preserved upstream rules
+├── .prettierrc                    # --add-eslint-prettier: formatting rules
+├── package.json                   # `format` script added alongside Prettier
+├── tsconfig.json                  # Project references
+├── tsconfig.app.json              # Owns the `@/*` path mapping
+├── tsconfig.node.json
+└── vite.config.ts                 # `@/` alias; `@tailwindcss/vite` when enabled
+```
+
+Vite's default `oxlint` stack (or ESLint, when the feature is enabled) remains in place, so `npm run lint` and `npm run build` work out of the box.
 
 ---
 
@@ -95,12 +133,6 @@ devboiler create my-app \
 | `--add-react-router` | Maps client-side application routes |
 | `--add-eslint-prettier` | Injects linting and formatting rule trees |
 | `--skip-install` | Constructs directory architecture without running dependency installation |
-
----
-
-## 🏛️ System Blueprint
-
-For an exhaustive analysis of the system specifications, error catching boundaries, and localized lifecycle routines, explore our internal **Architecture & Command Manifest**.
 
 ---
 

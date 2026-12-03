@@ -24,7 +24,6 @@ export const packageManagerSchema = z.enum(['npm', 'pnpm', 'yarn']);
 export const createOptionsSchema = z.object({
   name: projectNameSchema,
   packageManager: packageManagerSchema.default('npm'),
-  template: z.string().default('react-ts'),
   skipInstall: z.boolean().default(false),
   addTailwind: z.boolean().default(false),
   addZustand: z.boolean().default(false),

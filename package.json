@@ -1,8 +1,7 @@
 {
   "name": "devboiler",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "A developer scaffolding tool for React + Vite projects with modern tooling preconfigured",
-  "main": "dist/index.js",
   "bin": {
     "devboiler": "bin/devboiler.js"
   },
@@ -37,6 +36,9 @@
     "url": "https://github.com/natededev/devboiler-cli/issues"
   },
   "homepage": "https://github.com/natededev/devboiler-cli#readme",
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=18.0.0"
   },
@@ -63,7 +65,9 @@
   "files": [
     "dist",
     "bin",
+    "assets",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ]
 }

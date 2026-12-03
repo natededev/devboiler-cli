@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import chalk from 'chalk';
@@ -100,10 +100,16 @@ async function checkPackageManager(name: string): Promise<DoctorCheckResult> {
       message: version,
     };
   } catch {
+    const installUrl = name === 'pnpm'
+      ? 'https://pnpm.io/installation'
+      : name === 'yarn'
+        ? 'https://yarnpkg.com'
+        : 'https://www.npmjs.com';
+
     return {
       name,
       passed: false,
-      message: `not found — install at https://${name === 'pnpm' ? 'pnpm.io/installation' : `${name}js.com`}`,
+      message: `not found — install at ${installUrl}`,
     };
   }
 }

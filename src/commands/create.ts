@@ -1,32 +1,41 @@
-import { Command } from 'commander';
+import type { Command } from 'commander';
 import prompts from 'prompts';
 import * as fs from 'fs-extra';
 import * as path from 'path';
 import chalk from 'chalk';
+import { ZodError } from 'zod';
 import { logger, createSpinner } from '../utils/index.js';
 import {
   ViteService,
   FeatureService,
   PackageManagerService,
 } from '../services/index.js';
-import { createOptionsSchema, validateProjectName } from '../schemas/index.js';
-import type { PackageManager, ProjectConfig } from '../types/index.js';
+import {
+  createOptionsSchema,
+  packageManagerSchema,
+  validateProjectName,
+} from '../schemas/index.js';
+import type {
+  FeatureFlags,
+  PackageManager,
+  ProjectConfig,
+} from '../types/index.js';
 
 /**
- * Prompts for interactive project configuration
+ * Prompt for a project name, validated against the schema as you type
  */
-async function promptForConfig(
-  initialName?: string
-): Promise<ProjectConfig> {
+async function promptProjectName(): Promise<string> {
   const { name } = await prompts(
     {
       type: 'text',
       name: 'name',
       message: 'Project name:',
-      initial: initialName || 'my-react-app',
+      initial: 'my-react-app',
       validate: (value: string): string | boolean => {
         const validation = validateProjectName(value);
-        return validation.valid ? true : (validation.error || 'Invalid project name');
+        return validation.valid
+          ? true
+          : validation.error || 'Invalid project name';
       },
     },
     {
@@ -37,6 +46,13 @@ async function promptForConfig(
     }
   );
 
+  return name;
+}
+
+/**
+ * Prompt for the package manager to install dependencies with
+ */
+async function promptPackageManager(): Promise<PackageManager> {
   const { packageManager } = await prompts(
     {
       type: 'select',
@@ -57,7 +73,14 @@ async function promptForConfig(
     }
   );
 
-  const features = await prompts(
+  return packageManager as PackageManager;
+}
+
+/**
+ * Prompt for the optional feature toggles
+ */
+async function promptFeatures(): Promise<FeatureFlags> {
+  const answers = await prompts(
     [
       {
         type: 'confirm',
@@ -93,11 +116,10 @@ async function promptForConfig(
   );
 
   return {
-    name,
-    packageManager: packageManager as PackageManager,
-    template: 'react-ts',
-    skipInstall: false,
-    ...features,
+    addTailwind: Boolean(answers.addTailwind),
+    addZustand: Boolean(answers.addZustand),
+    addReactRouter: Boolean(answers.addReactRouter),
+    addEslintPrettier: Boolean(answers.addEslintPrettier),
   };
 }
 
@@ -110,10 +132,18 @@ function displaySummary(config: ProjectConfig): void {
   console.log(`  ${chalk.dim(config.packageManager)}  ·  ${chalk.cyan('React + Vite + TypeScript')}`);
   
   const features = [];
-  if (config.addTailwind) features.push('Tailwind');
-  if (config.addZustand) features.push('Zustand');
-  if (config.addReactRouter) features.push('React Router');
-  if (config.addEslintPrettier) features.push('ESLint & Prettier');
+  if (config.addTailwind) {
+    features.push('Tailwind');
+  }
+  if (config.addZustand) {
+    features.push('Zustand');
+  }
+  if (config.addReactRouter) {
+    features.push('React Router');
+  }
+  if (config.addEslintPrettier) {
+    features.push('ESLint & Prettier');
+  }
   
   if (features.length > 0) {
     console.log(`  ${chalk.dim(features.join(', '))}`);
@@ -163,87 +193,6 @@ function displaySuccess(config: ProjectConfig): void {
 }
 
 /**
- * Prompt for features and package manager only (name already provided)
- */
-async function promptForFeatures(
-  name: string
-): Promise<ProjectConfig> {
-  const { packageManager } = await prompts(
-    {
-      type: 'select',
-      name: 'packageManager',
-      message: 'Package manager:',
-      choices: [
-        { title: 'npm', value: 'npm' },
-        { title: 'pnpm', value: 'pnpm' },
-        { title: 'yarn', value: 'yarn' },
-      ],
-      initial: 0,
-    },
-    {
-      onCancel: () => {
-        logger.error('Project creation cancelled');
-        process.exit(1);
-      },
-    }
-  );
-
-  const features = await prompts(
-    [
-      {
-        type: 'confirm',
-        name: 'addTailwind',
-        message: 'Add Tailwind CSS?',
-        initial: false,
-      },
-      {
-        type: 'confirm',
-        name: 'addZustand',
-        message: 'Add Zustand (state management)?',
-        initial: false,
-      },
-      {
-        type: 'confirm',
-        name: 'addReactRouter',
-        message: 'Add React Router?',
-        initial: false,
-      },
-      {
-        type: 'confirm',
-        name: 'addEslintPrettier',
-        message: 'Add ESLint & Prettier?',
-        initial: false,
-      },
-    ],
-    {
-      onCancel: () => {
-        logger.error('Project creation cancelled');
-        process.exit(1);
-      },
-    }
-  );
-
-  return {
-    name,
-    packageManager: packageManager as PackageManager,
-    template: 'react-ts',
-    skipInstall: false,
-    ...features,
-  };
-}
-
-/**
- * Check if any feature flags were explicitly provided in process.argv.
- * Only --add-* flags trigger fully non-interactive mode, since they signal
- * the user has made deliberate choices about the project configuration.
- * Flags like -p/--package-manager and --skip-install are convenience flags
- * that should still allow feature prompts.
- */
-function hasFeatureFlags(): boolean {
-  return process.argv.some((arg) => arg.startsWith('--add-'));
-}
-
-/**
  * Display a crisp ASCII banner at the top of the create workflow
  */
 function displayBanner(): void {
@@ -265,15 +214,13 @@ export function createCommand(program: Command): void {
     .argument('[name]', 'project name')
     .option(
       '-p, --package-manager <manager>',
-      'package manager (npm, pnpm, yarn)',
-      'npm'
+      'package manager (npm, pnpm, yarn)'
     )
-    .option('--template <template>', 'template to use', 'react-ts')
-    .option('--skip-install', 'skip installing dependencies', false)
-    .option('--add-tailwind', 'add Tailwind CSS', false)
-    .option('--add-zustand', 'add Zustand', false)
-    .option('--add-react-router', 'add React Router', false)
-    .option('--add-eslint-prettier', 'add ESLint & Prettier', false)
+    .option('--skip-install', 'skip installing dependencies')
+    .option('--add-tailwind', 'add Tailwind CSS')
+    .option('--add-zustand', 'add Zustand')
+    .option('--add-react-router', 'add React Router')
+    .option('--add-eslint-prettier', 'add ESLint & Prettier')
     .description(
       'Scaffold a React + Vite + TypeScript project with optional features'
     )
@@ -283,46 +230,64 @@ export function createCommand(program: Command): void {
       try {
         displayBanner();
 
-        let config: ProjectConfig;
+        // Options are registered without defaults, so a truthy value below
+        // means the flag was explicitly passed on the command line.
+        const flagPackageManager =
+          typeof options?.packageManager === 'string'
+            ? options.packageManager
+            : undefined;
+        const skipInstall = options?.skipInstall === true;
+        const answeredFeatures: FeatureFlags = {
+          addTailwind: options?.addTailwind === true,
+          addZustand: options?.addZustand === true,
+          addReactRouter: options?.addReactRouter === true,
+          addEslintPrettier: options?.addEslintPrettier === true,
+        };
+        const anyFeatureFlagSpecified = Object.values(answeredFeatures).some(
+          (answered) => answered
+        );
 
-        // Mode 1: No name provided — prompt for everything (name, package manager, features)
-        if (!name) {
-          config = await promptForConfig();
-
-        // Mode 2: Name provided, but no explicit feature/flags — prompt for package manager and features
-        } else if (!hasFeatureFlags()) {
-          const validation = validateProjectName(name);
-          if (!validation.valid) {
-            logger.error(validation.error || 'Invalid project name');
-            process.exit(1);
-          }
-          config = await promptForFeatures(name);
-
-        // Mode 3: Name + explicit CLI flags — parse and use all values from command line (no prompts)
-        } else {
-          // Parse and validate CLI-provided options via Zod
-          const parsedOptions = createOptionsSchema.parse({
-            name,
-            packageManager: options?.packageManager || 'npm',
-            template: options?.template || 'react-ts',
-            skipInstall: options?.skipInstall || false,
-            addTailwind: options?.addTailwind || false,
-            addZustand: options?.addZustand || false,
-            addReactRouter: options?.addReactRouter || false,
-            addEslintPrettier: options?.addEslintPrettier || false,
-          });
-
-          // Validate the provided name
-          const validation = validateProjectName(parsedOptions.name);
-          if (!validation.valid) {
-            logger.error(validation.error || 'Invalid project name');
-            process.exit(1);
-          }
-          config = {
-            ...parsedOptions,
-            packageManager: parsedOptions.packageManager as PackageManager,
-          };
+        // Fail fast on an invalid package manager before prompting
+        if (flagPackageManager) {
+          packageManagerSchema.parse(flagPackageManager);
         }
+
+        // Project name — prompt only when not provided via CLI
+        let projectName = name;
+        if (!projectName) {
+          projectName = await promptProjectName();
+        } else {
+          const validation = validateProjectName(projectName);
+          if (!validation.valid) {
+            logger.error(validation.error || 'Invalid project name');
+            process.exit(1);
+          }
+        }
+
+        // Package manager — the CLI flag applies in every mode; prompt only
+        // when it was not provided
+        const packageManager: PackageManager = flagPackageManager
+          ? (flagPackageManager as PackageManager)
+          : await promptPackageManager();
+
+        // Features — any explicit --add-* flag switches to fully headless
+        // mode (unspecified features default to false); otherwise prompt for
+        // each toggle
+        const features: FeatureFlags = anyFeatureFlagSpecified
+          ? answeredFeatures
+          : await promptFeatures();
+
+        // Final validation through the Zod schema (name + package manager)
+        const parsedOptions = createOptionsSchema.parse({
+          name: projectName,
+          packageManager,
+          skipInstall,
+          ...features,
+        });
+
+        const config: ProjectConfig = {
+          ...parsedOptions,
+        };
 
         // Check if directory already exists
         projectPath = path.resolve(config.name);
@@ -337,7 +302,9 @@ export function createCommand(program: Command): void {
         // Step 1: Scaffold the base Vite project
         logger.step(1, 4, 'Scaffolding React + Vite + TypeScript project');
         const viteService = new ViteService(config.packageManager);
-        await viteService.scaffold(config.name);
+        await viteService.scaffold(config.name, {
+          eslint: config.addEslintPrettier,
+        });
         logger.success('Scaffolded');
 
         // Step 2: Clean up base template and configure path aliases
@@ -394,17 +361,26 @@ export function createCommand(program: Command): void {
           await fs.remove(projectPath);
         }
 
-        // Professional error output with descriptive messaging
-        const errorMessage =
-          error instanceof Error
-            ? error.message
-            : 'An unexpected error occurred';
+        if (error instanceof ZodError) {
+          // Print readable validation messages instead of raw Zod JSON
+          const details = error.issues
+            .map((issue) => issue.message)
+            .join('; ');
+          logger.error('Project creation failed — invalid configuration');
+          logger.error(details || 'Please review your options and try again');
+        } else {
+          // Professional error output with descriptive messaging
+          const errorMessage =
+            error instanceof Error
+              ? error.message
+              : 'An unexpected error occurred';
 
-        logger.error('Project creation failed — rolling back changes');
-        logger.error(errorMessage);
-        logger.info(
-          'No files were left behind. Please check your configuration and try again.'
-        );
+          logger.error('Project creation failed — rolling back changes');
+          logger.error(errorMessage);
+          logger.info(
+            'No files were left behind. Please check your configuration and try again.'
+          );
+        }
 
         process.exit(1);
       }

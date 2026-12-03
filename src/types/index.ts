@@ -19,7 +19,6 @@ export interface FeatureFlags {
 export interface CreateProjectConfig {
   name: string;
   packageManager: PackageManager;
-  template: string;
   skipInstall: boolean;
 }
 

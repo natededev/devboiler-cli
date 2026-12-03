@@ -34,8 +34,10 @@ coverage/
 
 # Generated test projects (devboiler create output)
 test-*/
-test-*/
 *test/
 *test-app/
 *demo/
 *dashboard/
+
+# Packaged tarballs (npm pack output)
+*.tgz
