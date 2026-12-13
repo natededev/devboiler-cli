@@ -4,7 +4,7 @@ import * as fs from 'fs-extra';
 import * as path from 'path';
 import chalk from 'chalk';
 import { ZodError } from 'zod';
-import { logger, createSpinner } from '../utils/index.js';
+import { logger, killAllChildProcesses } from '../utils/index.js';
 import {
   ViteService,
   FeatureService,
@@ -164,6 +164,9 @@ function displaySuccess(config: ProjectConfig): void {
   console.log(`  Next steps:`);
   console.log('');
   logger.command(`  cd ${config.name}`);
+  if (config.skipInstall) {
+    logger.command(`  ${config.packageManager} install`);
+  }
   logger.command(`  ${config.packageManager} run dev`);
   console.log('');
 
@@ -205,6 +208,26 @@ function displayBanner(): void {
 }
 
 /**
+ * Remove a directory, retrying briefly: on Windows files can remain locked
+ * for a few hundred milliseconds after child processes are killed.
+ */
+async function removeDirectory(targetPath: string, attempts = 5): Promise<void> {
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      await fs.remove(targetPath);
+      return;
+    } catch (error) {
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+
+  throw lastError;
+}
+
+/**
  * Create command implementation
  * Orchestrates the entire project generation workflow
  */
@@ -217,6 +240,10 @@ export function createCommand(program: Command): void {
       'package manager (npm, pnpm, yarn)'
     )
     .option('--skip-install', 'skip installing dependencies')
+    .option(
+      '-y, --yes',
+      'skip all prompts: npm (or -p) is used and no features are added unless --add-* flags are set'
+    )
     .option('--add-tailwind', 'add Tailwind CSS')
     .option('--add-zustand', 'add Zustand')
     .option('--add-react-router', 'add React Router')
@@ -226,6 +253,10 @@ export function createCommand(program: Command): void {
     )
     .action(async (name?: string, options?: Record<string, unknown>) => {
       let projectPath: string | undefined;
+      // Set to true as soon as an interrupt signal is handled; the catch
+      // block must then stand down because the interrupt handler owns
+      // the cleanup and the exit code (130).
+      let interrupted = false;
 
       try {
         displayBanner();
@@ -237,6 +268,7 @@ export function createCommand(program: Command): void {
             ? options.packageManager
             : undefined;
         const skipInstall = options?.skipInstall === true;
+        const yes = options?.yes === true;
         const answeredFeatures: FeatureFlags = {
           addTailwind: options?.addTailwind === true,
           addZustand: options?.addZustand === true,
@@ -252,9 +284,16 @@ export function createCommand(program: Command): void {
           packageManagerSchema.parse(flagPackageManager);
         }
 
-        // Project name — prompt only when not provided via CLI
+        // Project name — prompt only when not provided via CLI. In --yes
+        // mode there are no prompts, so a missing name is a hard error.
         let projectName = name;
         if (!projectName) {
+          if (yes) {
+            logger.error(
+              '--yes skips all prompts, so a project name is required: devboiler create <name> --yes'
+            );
+            process.exit(1);
+          }
           projectName = await promptProjectName();
         } else {
           const validation = validateProjectName(projectName);
@@ -264,18 +303,20 @@ export function createCommand(program: Command): void {
           }
         }
 
-        // Package manager — the CLI flag applies in every mode; prompt only
-        // when it was not provided
+        // Package manager — the CLI flag applies in every mode. Any headless
+        // mode (--yes or an --add-* flag) defaults to npm instead of
+        // prompting; the prompt only runs in fully interactive runs.
         const packageManager: PackageManager = flagPackageManager
           ? (flagPackageManager as PackageManager)
-          : await promptPackageManager();
+          : yes || anyFeatureFlagSpecified
+            ? 'npm'
+            : await promptPackageManager();
 
-        // Features — any explicit --add-* flag switches to fully headless
-        // mode (unspecified features default to false); otherwise prompt for
-        // each toggle
-        const features: FeatureFlags = anyFeatureFlagSpecified
-          ? answeredFeatures
-          : await promptFeatures();
+        // Features — any headless mode (--yes or an --add-* flag) uses the
+        // passed flags directly (unspecified features default to false);
+        // otherwise prompt for each toggle
+        const features: FeatureFlags =
+          yes || anyFeatureFlagSpecified ? answeredFeatures : await promptFeatures();
 
         // Final validation through the Zod schema (name + package manager)
         const parsedOptions = createOptionsSchema.parse({
@@ -296,11 +337,62 @@ export function createCommand(program: Command): void {
           process.exit(1);
         }
 
+        // From this point on, the run owns the target directory: interrupt
+        // signals (Ctrl+C / SIGTERM) must tear down any spawned child
+        // processes and remove the partially created project instead of
+        // leaving a half-configured workspace behind.
+        const handleInterrupt = async (signal: NodeJS.Signals): Promise<void> => {
+          if (interrupted) {
+            // A second interrupt during cleanup exits immediately
+            process.exit(130);
+          }
+          interrupted = true;
+
+          killAllChildProcesses();
+
+          logger.log('');
+          logger.error(`Received ${signal} — project creation cancelled`);
+
+          if (projectPath && (await fs.pathExists(projectPath))) {
+            try {
+              await removeDirectory(projectPath);
+              logger.info(`Removed partially created directory "${config.name}"`);
+            } catch {
+              logger.warning(
+                `Could not fully remove "${config.name}" — delete the directory manually`
+              );
+            }
+          }
+
+          process.exit(130);
+        };
+        const onInterrupt = (signal: NodeJS.Signals): void => {
+          void handleInterrupt(signal);
+        };
+        process.on('SIGINT', onInterrupt);
+        process.on('SIGTERM', onInterrupt);
+
         // Display configuration summary
         displaySummary(config);
 
+        // Progress steps — the optional "Adding features" and "Installing
+        // dependencies" steps are skipped (and the totals renumbered) when
+        // they do not apply to the chosen configuration.
+        const hasFeatures =
+          config.addTailwind ||
+          config.addZustand ||
+          config.addReactRouter ||
+          config.addEslintPrettier;
+        const totalSteps =
+          2 + (hasFeatures ? 1 : 0) + (config.skipInstall ? 0 : 1);
+        let stepNumber = 0;
+        const advanceStep = (): number => {
+          stepNumber += 1;
+          return stepNumber;
+        };
+
         // Step 1: Scaffold the base Vite project
-        logger.step(1, 4, 'Scaffolding React + Vite + TypeScript project');
+        logger.step(advanceStep(), totalSteps, 'Scaffolding React + Vite + TypeScript project');
         const viteService = new ViteService(config.packageManager);
         await viteService.scaffold(config.name, {
           eslint: config.addEslintPrettier,
@@ -308,14 +400,22 @@ export function createCommand(program: Command): void {
         logger.success('Scaffolded');
 
         // Step 2: Clean up base template and configure path aliases
-        logger.step(2, 4, 'Configuring project');
-        const featureService = new FeatureService(projectPath, config.packageManager, config.name);
+        logger.step(advanceStep(), totalSteps, 'Configuring project');
+        const featureService = new FeatureService(
+          projectPath,
+          config.packageManager,
+          config.name,
+          config.skipInstall
+        );
         await featureService.cleanupBaseTemplate();
         await featureService.configurePathAliases();
         logger.success('Configured');
 
         // Step 3: Add requested features
-        logger.step(3, 4, 'Adding features');
+        // (the step line is printed only when at least one feature is on)
+        if (hasFeatures) {
+          logger.step(advanceStep(), totalSteps, 'Adding features');
+        }
         
         if (config.addTailwind) {
           await featureService.addTailwind();
@@ -338,22 +438,26 @@ export function createCommand(program: Command): void {
           await featureService.addEslintPrettier();
         }
 
-        // Step 4: Install dependencies (if not skipped)
+        // Final step: Install dependencies (if not skipped)
         if (!config.skipInstall) {
-          logger.step(4, 4, 'Installing dependencies');
+          logger.step(advanceStep(), totalSteps, 'Installing dependencies');
           const packageManagerService = new PackageManagerService(config.packageManager);
           await packageManagerService.install(projectPath);
           logger.success('Dependencies installed');
+        } else {
+          logger.info('Skipping dependency installation (--skip-install)');
         }
 
         // Display success message
         displaySuccess(config);
 
       } catch (error) {
-        // Gracefully stop any active spinner (defensive — covers future spinner usage)
-        const spinner = createSpinner();
-        if (spinner.isActive()) {
-          spinner.fail('Operation interrupted');
+        // When a Ctrl+C / SIGTERM is being handled, the child processes die
+        // with a signal exit code that surfaces here as an ordinary error.
+        // The interrupt handler owns the directory cleanup and exits with
+        // code 130 — do not turn the interrupt into a failed run.
+        if (interrupted) {
+          return;
         }
 
         // Atomic rollback: remove the partially created project directory

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { logger } from '../utils/index.js';
+import { logger, trackChildProcess } from '../utils/index.js';
 import type { PackageManager } from '../types/index.js';
 
 /**
@@ -22,11 +22,13 @@ export class PackageManagerService {
 
       const args = ['install'];
 
-      const child = spawn(this.packageManager, args, {
-        cwd,
-        stdio: 'inherit',
-        shell: process.platform === 'win32',
-      });
+      const child = trackChildProcess(
+        spawn(this.packageManager, args, {
+          cwd,
+          stdio: 'inherit',
+          shell: process.platform === 'win32',
+        })
+      );
 
       child.on('close', (code) => {
         if (code === 0) {
@@ -55,18 +57,16 @@ export class PackageManagerService {
     }
 
     return new Promise((resolve, reject) => {
+      // Every supported manager flags development dependencies with -D:
+      // npm install -D · pnpm add -D · yarn add -D
       const baseArgs =
         this.packageManager === 'npm'
           ? dev
-            ? ['install', '--save-dev']
+            ? ['install', '-D']
             : ['install']
-          : this.packageManager === 'pnpm'
-            ? dev
-              ? ['add', '-D']
-              : ['add']
-            : dev
-              ? ['add', '-D']
-              : ['add'];
+          : dev
+            ? ['add', '-D']
+            : ['add'];
 
       const args = [...baseArgs, ...packages];
 
@@ -74,11 +74,13 @@ export class PackageManagerService {
         `Adding ${dev ? 'dev ' : ''}packages: ${packages.join(', ')}`
       );
 
-      const child = spawn(this.packageManager, args, {
-        cwd,
-        stdio: 'inherit',
-        shell: process.platform === 'win32',
-      });
+      const child = trackChildProcess(
+        spawn(this.packageManager, args, {
+          cwd,
+          stdio: 'inherit',
+          shell: process.platform === 'win32',
+        })
+      );
 
       child.on('close', (code) => {
         if (code === 0) {

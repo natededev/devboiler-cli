@@ -28,7 +28,8 @@ function displayDoctorBanner(): void {
 /**
  * Render a single check result with a context-aware indicator.
  * Mandatory checks use ✓ (green) / ✗ (red).
- * Optional checks use ✓ (green) / ! (yellow) with a soft "Not installed" label.
+ * Optional checks use ✓ (green) / ! (yellow) and surface the check's real
+ * message (which carries the install URL) instead of a generic label.
  */
 function renderCheck(
   result: DoctorCheckResult,
@@ -43,8 +44,10 @@ function renderCheck(
       `  ${chalk.red('✗')}  ${chalk.bold(result.name)}  ${chalk.red(result.message)}`
     );
   } else {
+    // Optional tool missing — surface the check's message (which carries
+    // the install URL) instead of discarding it behind a generic label
     console.log(
-      `  ${chalk.yellow('!')}  ${chalk.bold(result.name)}  ${chalk.dim('Not installed (optional)')}`
+      `  ${chalk.yellow('!')}  ${chalk.bold(result.name)}  ${chalk.yellow(result.message)} ${chalk.dim('(optional)')}`
     );
   }
 }
@@ -138,9 +141,10 @@ async function checkGit(): Promise<DoctorCheckResult> {
 }
 
 /**
- * Names of checks that are mandatory for scaffolding
+ * Names of checks that are mandatory for scaffolding. git is deliberately
+ * optional: scaffolding never invokes it, so a missing git is a warning.
  */
-const MANDATORY_CHECKS = new Set(['Node.js', 'npm', 'git']);
+const MANDATORY_CHECKS = new Set(['Node.js', 'npm']);
 
 /**
  * Render the final dashboard of all check results.
@@ -160,9 +164,18 @@ function renderDashboard(results: DoctorCheckResult[]): void {
     (r) => MANDATORY_CHECKS.has(r.name) && !r.passed
   );
 
+  const optionalMissing = results.filter(
+    (r) => !MANDATORY_CHECKS.has(r.name) && !r.passed
+  );
+
   if (mandatoryFailed) {
     logger.error(
       'Some required tools are missing. Please install them and try again.'
+    );
+  } else if (optionalMissing.length > 0) {
+    logger.success('Environment is ready for scaffolding!');
+    logger.warning(
+      'Some optional tools are missing — install them (see the URLs above) if you plan to use them.'
     );
   } else {
     logger.success('Environment is fully prepped for scaffolding!');

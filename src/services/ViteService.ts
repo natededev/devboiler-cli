@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { trackChildProcess } from '../utils/index.js';
 import type { PackageManager } from '../types/index.js';
 
 /**
@@ -92,10 +93,12 @@ export class ViteService {
         scaffoldOptions
       );
 
-      const child = spawn(cmd, args, {
-        stdio: 'inherit',
-        shell: process.platform === 'win32',
-      });
+      const child = trackChildProcess(
+        spawn(cmd, args, {
+          stdio: 'inherit',
+          shell: process.platform === 'win32',
+        })
+      );
 
       child.on('close', (code: number) => {
         if (code === 0) {

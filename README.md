@@ -27,7 +27,7 @@ Projects scaffolded by DevBoiler declare nothing beyond the official React + Vit
 
 ### Error Rollback
 
-Each `create` run is treated as a single workflow: if any step fails (a command exits with a non-zero code or a file operation is rejected), the partially generated project directory is deleted before the CLI exits, so you never inherit a half-configured workspace. Note: this rollback triggers on errors — killing the process yourself (e.g. Ctrl+C) interrupts it immediately and may leave the partial directory behind.
+Each `create` run is treated as a single workflow: if any step fails (a command exits with a non-zero code or a file operation is rejected), the partially generated project directory is deleted before the CLI exits, so you never inherit a half-configured workspace. Interrupting the run yourself is covered too: on Ctrl+C (SIGINT) or SIGTERM, DevBoiler terminates any child processes, removes the partially created directory, and exits with code 130.
 
 ### Native Compilation Pipelines
 
@@ -83,6 +83,8 @@ my-app/
 
 Vite's default `oxlint` stack (or ESLint, when the feature is enabled) remains in place, so `npm run lint` and `npm run build` work out of the box.
 
+Feature packages are placed accurately: runtime libraries (`zustand`, `react-router-dom`) go into `dependencies`, while build-time tooling (`tailwindcss`, `@tailwindcss/vite`, `prettier`, `eslint-config-prettier`) goes into `devDependencies`.
+
 ---
 
 ## 🔍 System Diagnostics
@@ -92,6 +94,8 @@ Verify your local machine environment is fully compatible and optimized before r
 ```bash
 npx devboiler doctor
 ```
+
+Only Node.js and npm are required. git, pnpm, and yarn are reported as optional — missing tools show up as warnings together with their install URL.
 
 ---
 
@@ -121,18 +125,25 @@ devboiler create my-app \
   --package-manager npm
 ```
 
+In any headless run (an `--add-*` flag or `--yes`), the package manager defaults to npm when `-p` is not given, and unspecified features stay off. For a zero-feature baseline without any prompts:
+
+```bash
+devboiler create my-app --yes
+```
+
 ---
 
 ## 📋 Supported Execution Flags
 
 | Flag | Description |
 |--------|-------------|
-| `-p, --package-manager <npm \| pnpm \| yarn>` | Explicitly target runtime executor |
-| `--add-tailwind` | Injects the native Tailwind CSS v4 Vite compilation engine |
+| `-p, --package-manager <npm \| pnpm \| yarn>` | Explicitly target runtime executor (defaults to npm in headless runs) |
+| `--yes`, `-y` | Skips all prompts non-interactively: npm (or `-p`) is used and no features are added unless `--add-*` flags are set — requires a project name |
+| `--add-tailwind` | Injects the native Tailwind CSS v4 Vite compilation engine (installed as devDependencies) |
 | `--add-zustand` | Initializes typed global store configurations |
 | `--add-react-router` | Maps client-side application routes |
-| `--add-eslint-prettier` | Injects linting and formatting rule trees |
-| `--skip-install` | Constructs directory architecture without running dependency installation |
+| `--add-eslint-prettier` | Injects linting and formatting rule trees (installed as devDependencies) |
+| `--skip-install` | Scaffolds without installing anything: feature packages are recorded in package.json with their latest `^version` — run your package manager's install command afterwards |
 
 ---
 

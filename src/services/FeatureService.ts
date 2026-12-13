@@ -1,13 +1,19 @@
 import fs from 'fs-extra';
 import path from 'path';
+import { exec } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { logger } from '../utils/index.js';
 import { PackageManagerService } from './PackageManagerService.js';
 import type { PackageManager, FeatureFlags } from '../types/index.js';
 
+const execAsync = promisify(exec);
+
 /**
- * Feature configuration for progressive enhancement
+ * Feature configuration for progressive enhancement.
+ * `packages` are runtime dependencies (installed into `dependencies`),
+ * `devPackages` are development dependencies (`devDependencies`).
  */
 interface FeatureConfig {
   name: string;
@@ -41,16 +47,19 @@ export class FeatureService {
   private readonly packageManager: PackageManager;
   private readonly packageManagerService: PackageManagerService;
   private readonly projectName: string;
+  private readonly skipInstall: boolean;
 
   constructor(
     projectPath: string,
     packageManager: PackageManager = 'npm',
-    projectName?: string
+    projectName?: string,
+    skipInstall: boolean = false
   ) {
     this.projectPath = projectPath;
     this.packageManager = packageManager;
     this.packageManagerService = new PackageManagerService(packageManager);
     this.projectName = projectName || path.basename(projectPath);
+    this.skipInstall = skipInstall;
   }
 
   /**
@@ -226,8 +235,9 @@ export class FeatureService {
     return {
       tailwind: {
         name: 'Tailwind CSS',
-        packages: ['tailwindcss', '@tailwindcss/vite'],
-        devPackages: [],
+        // Tailwind is build-time tooling — it ships as devDependencies
+        packages: [],
+        devPackages: ['tailwindcss', '@tailwindcss/vite'],
         files: {
           'src/index.css': this.getTailwindCss(),
         },
@@ -267,12 +277,9 @@ export class FeatureService {
     
     logger.info('Adding Tailwind CSS v4...');
 
-    // Install packages (including @tailwindcss/vite)
-    await this.packageManagerService.addPackages(
-      config.packages,
-      this.projectPath,
-      false
-    );
+    // Install build tooling into devDependencies (or record versions when
+    // --skip-install is active)
+    await this.installOrRecord(config.devPackages, true);
 
     // Programmatically inject @tailwindcss/vite into vite.config.ts
     await this.injectTailwindVitePlugin();
@@ -352,12 +359,8 @@ export class FeatureService {
     
     logger.info('Adding Zustand...');
 
-    // Install packages
-    await this.packageManagerService.addPackages(
-      config.packages,
-      this.projectPath,
-      false
-    );
+    // Install runtime dependencies
+    await this.installOrRecord(config.packages, false);
 
     // Create store directory and file
     const storeDir = path.join(this.projectPath, 'src', 'store');
@@ -380,12 +383,8 @@ export class FeatureService {
 
     logger.info('Adding React Router...');
 
-    // Install packages
-    await this.packageManagerService.addPackages(
-      config.packages,
-      this.projectPath,
-      false
-    );
+    // Install runtime dependencies
+    await this.installOrRecord(config.packages, false);
 
     // Replace App.tsx with dashboard layout
     const appPath = path.join(this.projectPath, 'src', 'App.tsx');
@@ -408,12 +407,8 @@ export class FeatureService {
 
     logger.info('Adding React Router with Zustand integration...');
 
-    // Install packages (Zustand should already be installed)
-    await this.packageManagerService.addPackages(
-      config.packages,
-      this.projectPath,
-      false
-    );
+    // Install runtime dependencies (Zustand should already be installed)
+    await this.installOrRecord(config.packages, false);
 
     // Replace App.tsx with composable dashboard layout
     const appPath = path.join(this.projectPath, 'src', 'App.tsx');
@@ -440,12 +435,8 @@ export class FeatureService {
 
     logger.info('Adding ESLint & Prettier...');
 
-    // Install dev packages
-    await this.packageManagerService.addPackages(
-      config.devPackages,
-      this.projectPath,
-      true
-    );
+    // Install dev packages (or record versions with --skip-install)
+    await this.installOrRecord(config.devPackages, true);
 
     const eslintConfigPath = path.join(this.projectPath, 'eslint.config.js');
 
@@ -465,7 +456,7 @@ export class FeatureService {
       // Defensive fallback: the template shipped without an ESLint flat
       // config, so generate the standard config used by create-vite's ESLint
       // variant and install the stack it references.
-      await this.packageManagerService.addPackages(
+      await this.installOrRecord(
         [
           'eslint',
           '@eslint/js',
@@ -474,7 +465,6 @@ export class FeatureService {
           'eslint-plugin-react-hooks',
           'eslint-plugin-react-refresh',
         ],
-        this.projectPath,
         true
       );
       await this.writeFile('eslint.config.js', this.getEslintFlatConfig());
@@ -496,6 +486,71 @@ export class FeatureService {
     const fullPath = path.join(this.projectPath, filePath);
     await fs.ensureDir(path.dirname(fullPath));
     await fs.writeFile(fullPath, content);
+  }
+
+  /**
+   * Install the given packages with the chosen package manager, or — when
+   * --skip-install is active — resolve each package's latest version from
+   * the npm registry and record it as `^<version>` in the project's
+   * package.json, under `dependencies` (dev=false) or `devDependencies`
+   * (dev=true) depending on the package's role.
+   */
+  private async installOrRecord(
+    packages: string[],
+    dev: boolean
+  ): Promise<void> {
+    if (packages.length === 0) {
+      return;
+    }
+
+    if (!this.skipInstall) {
+      await this.packageManagerService.addPackages(
+        packages,
+        this.projectPath,
+        dev
+      );
+      return;
+    }
+
+    const section = dev ? 'devDependencies' : 'dependencies';
+    logger.info(
+      `Recording latest versions without installing (${section}): ${packages.join(', ')}`
+    );
+
+    const packageJsonPath = path.join(this.projectPath, 'package.json');
+    const packageJson: Record<string, unknown> = await fs.readJson(
+      packageJsonPath
+    );
+    const versions: Record<string, string> = {
+      ...((packageJson[section] as Record<string, string> | undefined) ?? {}),
+    };
+
+    for (const pkg of packages) {
+      versions[pkg] = await this.resolveLatestVersion(pkg);
+    }
+
+    packageJson[section] = versions;
+    await fs.writeJson(packageJsonPath, packageJson, { spaces: 2 });
+  }
+
+  /**
+   * Resolve the latest published version of a package via
+   * `npm view <pkg> version`. Needed when --skip-install prevents a real
+   * install but package.json still has to list accurate versions.
+   */
+  private async resolveLatestVersion(pkg: string): Promise<string> {
+    try {
+      const { stdout } = await execAsync(`npm view ${pkg} version`);
+      const version = stdout.trim().split('\n')[0]?.trim();
+      if (!version) {
+        throw new Error(`npm view ${pkg} version returned no output`);
+      }
+      return `^${version}`;
+    } catch {
+      throw new Error(
+        `Could not resolve the latest version of "${pkg}" from the npm registry (required because --skip-install records package versions). Check your connection or re-run without --skip-install.`
+      );
+    }
   }
 
   /**

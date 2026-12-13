@@ -1,6 +1,6 @@
 # DevBoiler CLI — Core Architecture & Command Manifest 📘
 
-This document is the source of truth for the internal mechanics, command patterns, and system lifecycle requirements of the DevBoiler CLI project toolchain. It reflects the code as of v1.0.3.
+This document is the source of truth for the internal mechanics, command patterns, and system lifecycle requirements of the DevBoiler CLI project toolchain. It reflects the code as of v1.0.4.
 
 ---
 
@@ -11,12 +11,12 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
 1. User input via CLI arguments, feature flags, or interactive prompts (all validated through Zod schemas)
 2. Native upstream scaffolding via `create-vite@latest` (React + Vite + TypeScript)
 3. Programmatic de-bloating and feature injection
-4. Dependency installation (skippable via `--skip-install`) and clean exit
+4. Dependency installation (skippable via `--skip-install`, which instead resolves feature package versions via `npm view` and records them in package.json) and clean exit
 
 ### Critical Architectural Guardrails
 
 - **NodeNext Compliance:** every internal module uses strict ESM relative imports appended with explicit `.js` extensions; the package ships as ESM.
-- **Error Rollback Gate:** if any lifecycle step throws (a spawned command exits non-zero or a file operation fails), the target directory is swept clear via `fs.remove()` before the process exits, preventing directory contamination. This gate covers runtime errors — it does not trap kill signals (Ctrl+C), which terminate the process immediately.
+- **Error Rollback Gate:** if any lifecycle step throws (a spawned command exits non-zero or a file operation fails), the target directory is swept clear via `fs.remove()` before the process exits, preventing directory contamination. Interrupt signals get the same treatment: SIGINT/SIGTERM terminate every tracked child process, sweep the target directory, print a cancellation message, and exit with code 130.
 - **Runtime asset resolution:** the bundled logo is located relative to the compiled output (`dist/`) via `import.meta.url`, so it resolves both inside the repository and from an installed copy of the npm package (`assets/devboiler.svg`).
 
 ---
@@ -33,10 +33,10 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
   | Metric | Requirement | Failure Action |
   |---|---|---|
   | Node.js runtime | `>= 18.0.0` | Mandatory. Triggers hard error if unmet. |
-  | Git installation | Globally discoverable | Mandatory. Triggers hard error if unmet. |
+  | Git installation | Globally discoverable | Optional (`create` never needs git). Soft warning with install URL. |
   | `npm` binary | Globally discoverable | Mandatory. Triggers hard error if unmet. |
-  | `pnpm` binary | Optional | Soft notice: `Not installed (optional)`. |
-  | `yarn` binary | Optional | Soft notice: `Not installed (optional)`. |
+  | `pnpm` binary | Optional | Soft warning with install URL. |
+  | `yarn` binary | Optional | Soft warning with install URL. |
 
 - Missing package managers are reported with their real install URLs: `https://pnpm.io/installation` (pnpm), `https://yarnpkg.com` (yarn), `https://www.npmjs.com` (npm).
 
@@ -46,10 +46,10 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
 
 - **Input Modality Resolution Engine (strict order):**
   1. *Project name:* the CLI argument is validated and used as-is; when absent, an interactive prompt with live Zod validation appears.
-  2. *Package manager:* the `-p/--package-manager` flag applies in every mode; the select prompt only appears when the flag was not provided. Invalid values fail fast through the Zod schema before any prompting.
-  3. *Features:* when **any** `--add-*` flag is present, the run is fully headless — the four flags map directly to the feature set and unspecified features default to false. With zero `--add-*` flags, each feature toggle is prompted interactively.
-- **Flags:** `--add-tailwind`, `--add-zustand`, `--add-react-router`, `--add-eslint-prettier`, `--skip-install`, `-p, --package-manager <npm|pnpm|yarn>`. There is no `--template` option.
-- **Rollback:** any thrown error sweeps the target directory before exit (see guardrails above).
+  2. *Package manager:* the `-p/--package-manager` flag applies in every mode. Any headless run (`--yes` or an `--add-*` flag) defaults to npm when the flag was not provided; the select prompt only appears in fully interactive runs. Invalid values fail fast through the Zod schema before any prompting.
+  3. *Features:* `--yes` or any `--add-*` flag makes the run headless — the four flags map directly to the feature set and unspecified features default to false. With zero flags, each feature toggle is prompted interactively. `--yes` additionally requires a project name and exits with a clear error when it is missing.
+- **Flags:** `--add-tailwind`, `--add-zustand`, `--add-react-router`, `--add-eslint-prettier`, `--skip-install`, `--yes`/`-y`, `-p, --package-manager <npm|pnpm|yarn>`. There is no `--template` option.
+- **Rollback:** any thrown error sweeps the target directory before exit; SIGINT/SIGTERM get the same treatment (tracked child processes are terminated first), exiting with code 130.
 
 ---
 
@@ -67,9 +67,9 @@ The dynamic injection processor. Instead of overriding files blindly, it layers 
 
 - **Favicon Asset Pipeline:** reads the standalone `assets/devboiler.svg` bundled inside the CLI package at runtime and writes it to the scaffolded project's `public/favicon.svg`.
 - **Alias Wiring:** patches the `"@/*"` path mapping into `tsconfig.app.json` (root `tsconfig.json` fallback for older templates) via raw-text replacement, and injects `resolve.alias` into `vite.config.ts` using `fileURLToPath` (vite configs run in ESM mode where `__dirname` is unavailable).
-- **Native Tailwind v4 Engine:** installs `tailwindcss` and the native compiler plugin `@tailwindcss/vite`, then unshifts `tailwindcss()` directly into the `plugins: [...]` array of the generated `vite.config.ts` — eliminating `postcss.config.js` and `tailwind.config.js` entirely — and sets `src/index.css` to `@import "tailwindcss";`.
+- **Native Tailwind v4 Engine:** installs `tailwindcss` and the native compiler plugin `@tailwindcss/vite` into `devDependencies`, then unshifts `tailwindcss()` directly into the `plugins: [...]` array of the generated `vite.config.ts` — eliminating `postcss.config.js` and `tailwind.config.js` entirely — and sets `src/index.css` to `@import "tailwindcss";`.
 - **ESLint + Prettier Integration:** preserves the upstream flat config by moving it to `eslint.config.base.js` and re-exporting it from a new `eslint.config.js` with `eslint-config-prettier` appended; writes a `.prettierrc`; and appends a `format: prettier --write .` script to the generated `package.json` so the printed `npm run format` advice is real.
 
 ### `PackageManagerService.ts`
 
-Spawns package manager commands with `stdio: 'inherit'` (and shell mode on Windows): `install(cwd)` for dependency installation, and `addPackages(packages, cwd, dev)` for feature adds (`npm install [--save-dev]` / `pnpm add [-D]` / `yarn add [-D]`).
+Spawns package manager commands with `stdio: 'inherit'` (and shell mode on Windows), registering every child in the tracked-children registry so interrupts terminate the whole tree: `install(cwd)` for dependency installation, and `addPackages(packages, cwd, dev)` for feature adds (`npm install [-D]` / `pnpm add [-D]` / `yarn add [-D]`). When `--skip-install` is active, `FeatureService.installOrRecord()` replaces installs with registry lookups (`npm view <pkg> version`) that record `^<version>` entries in package.json.

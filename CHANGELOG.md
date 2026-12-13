@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.4] - 2026-12-03
+
+### Added
+- `--yes` / `-y` flag for fully non-interactive `create` runs: it uses npm (or the `-p` value if given), adds no features unless `--add-*` flags are passed, and exits with a clear error when no project name is provided.
+- Headless defaults: when any `--add-*` flag is passed without `-p`, the package manager now defaults to npm instead of prompting.
+- Interrupt safety: Ctrl+C (SIGINT) or SIGTERM during `create` now terminates every spawned child process, removes the partially created project directory (only when the run created it), prints a clear cancellation message, and exits with code 130.
+
+### Changed
+- Feature packages now land in the correct sections of the generated `package.json`: `tailwindcss`, `@tailwindcss/vite`, `prettier`, and `eslint-config-prettier` install into `devDependencies`, while `zustand` and `react-router-dom` stay in `dependencies`. All three package managers mark dev packages with `-D` (npm `install -D`, pnpm `add -D`, yarn `add -D`).
+- `--skip-install` now skips every install, including feature packages. Instead, each feature package's latest version is resolved from the npm registry via `npm view <pkg> version` and written as `^<version>` into the generated `package.json` (`dependencies` or `devDependencies` as appropriate), and the printed next steps include the install command to run. If a version lookup fails (e.g. no network), the run exits with a clear error and rolls back the partially created project.
+- `devboiler doctor` now treats git as optional (warning only) since `create` never needs it, and missing optional tools (pnpm, yarn, git) display their install URL instead of a generic "Not installed" label.
+- The `[3/4] Adding features` progress line is skipped — and the step counter renumbered — when no features are selected.
+
+### Fixed
+- Removed a dead spinner instantiation from the `create` error handler.
+
 ## [1.0.3] - 2026-12-03
 
 ### Fixed

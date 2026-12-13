@@ -32,6 +32,7 @@ function main(): void {
       `
 Example usage:
   ${chalk.cyan('devboiler create my-app')}           Create a new project with prompts
+  ${chalk.cyan('devboiler create my-app --yes')}     Create non-interactively (npm, no features)
   ${chalk.cyan('devboiler create my-app -p pnpm')}   Create with pnpm package manager
   ${chalk.cyan('devboiler create my-app --add-tailwind --add-zustand')}  Create with features
 

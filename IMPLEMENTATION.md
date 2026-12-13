@@ -4,7 +4,7 @@
 
 DevBoiler is a zero-bloat project scaffolding CLI for React + Vite + TypeScript. It bootstraps projects via the official `create-vite` tooling and then applies progressive enhancement features on top of a de-bloated base.
 
-> This document reflects the code as of v1.0.3.
+> This document reflects the code as of v1.0.4.
 
 ## Core Philosophy
 
@@ -44,6 +44,7 @@ devboiler-cli/
 │   └── utils/
 │       ├── index.ts              # Barrel export
 │       ├── logger.ts             # Chalk-based logging
+│       ├── childProcesses.ts     # Tracked child processes (interrupt cleanup)
 │       └── spinner.ts            # ora spinner wrapper
 ├── .eslintrc.cjs                 # ESLint config for the CLI's own source
 ├── .gitignore
@@ -71,8 +72,9 @@ Sets up Commander.js with:
 | Flag | Description | Default |
 |------|-------------|---------|
 | `[name]` | Project name | Required or prompted |
-| `-p, --package-manager <manager>` | npm, pnpm, or yarn | Prompted when absent |
-| `--skip-install` | Skip the final dependency installation | `false` |
+| `-p, --package-manager <manager>` | npm, pnpm, or yarn | `npm` in headless runs; prompted otherwise |
+| `--yes`, `-y` | Skip every prompt non-interactively (npm by default, no features unless `--add-*` flags are set) | `false` |
+| `--skip-install` | Skip all installs; feature package versions are recorded in package.json instead | `false` |
 | `--add-tailwind` | Add Tailwind CSS v4 | `false` |
 | `--add-zustand` | Add Zustand | `false` |
 | `--add-react-router` | Add React Router | `false` |
@@ -82,35 +84,39 @@ There is intentionally no `--template` option: React + Vite + TypeScript is the 
 
 ### Input Resolution
 
-1. **Project name** — taken from the argument, or prompted with live Zod validation.
-2. **Package manager** — the `-p/--package-manager` flag applies in every mode; the prompt only appears when it was not provided. An invalid value fails fast through `packageManagerSchema` before any prompts.
-3. **Features** — if **any** `--add-*` flag is present the run is fully headless: the four flags map directly to the feature set and unspecified ones default to `false`. With no `--add-*` flags at all, DevBoiler prompts for each feature toggle.
+1. **Project name** — taken from the argument, or prompted with live Zod validation. With `--yes` there are no prompts: a missing name exits with a clear error.
+2. **Package manager** — the `-p/--package-manager` flag applies in every mode. Any headless run (`--yes` or an `--add-*` flag) defaults to npm; the prompt only appears in fully interactive runs. An invalid value fails fast through `packageManagerSchema` before any prompts.
+3. **Features** — `--yes` or any `--add-*` flag makes the run headless: the four flags map directly to the feature set and unspecified ones default to `false` (`--yes` alone produces a zero-feature baseline). With no flags at all, DevBoiler prompts for each feature toggle.
 
 The resolved inputs are re-validated through `createOptionsSchema` before scaffolding starts.
 
 ### Workflow Steps
 
 ```
-[1/4] Scaffolding React + Vite + TypeScript project
+Step 1: Scaffolding React + Vite + TypeScript project
   → ViteService.scaffold(name, { eslint: addEslintPrettier })
 
-[2/4] Configuring project
+Step 2: Configuring project
   → FeatureService.cleanupBaseTemplate()    (purge demo content + rebrand)
   → FeatureService.configurePathAliases()   (@/ import alias)
 
-[3/4] Adding features
+Step 3: Adding features (printed only when at least one feature is enabled)
   → FeatureService.addTailwind()                (if --add-tailwind)
   → FeatureService.addZustand()                 (if --add-zustand)
   → FeatureService.addReactRouter[WithZustand]  (if --add-react-router)
   → FeatureService.addEslintPrettier()          (if --add-eslint-prettier)
 
-[4/4] Installing dependencies
-  → PackageManagerService.install()         (skipped with --skip-install)
+Final step: Installing dependencies (omitted with --skip-install, which instead
+records feature package versions via npm view and prints the install command)
+  → PackageManagerService.install()
+
+Progress step numbers are computed dynamically: 4 steps with features plus an
+install, 3 without features, 2 with --skip-install and no features.
 ```
 
 ### Error Rollback
 
-If any step throws (a spawned command exits non-zero or a file operation fails), the command's `catch` block removes the partially created project directory and prints a readable error — generated projects never end up half-configured. `ZodError`s are rendered as readable validation messages. This cleanup covers runtime errors, not kill signals (Ctrl+C terminates the process before cleanup can run).
+If any step throws (a spawned command exits non-zero or a file operation fails), the command's `catch` block removes the partially created project directory and prints a readable error — generated projects never end up half-configured. `ZodError`s are rendered as readable validation messages. Interrupt signals are covered as well: `SIGINT`/`SIGTERM` handlers kill every tracked child process, remove the partially created directory (only if this run created it), print a cancellation message, and exit with code 130.
 
 ## ViteService (`src/services/ViteService.ts`)
 
@@ -142,16 +148,16 @@ The core service for everything that happens after scaffolding. Snippet generati
 - Adds `resolve.alias` (`'@' → ./src`) into `vite.config.ts` using `fileURLToPath(new URL(...))`, because Vite configs run in ESM mode where `__dirname` doesn't exist. Skipped when `resolve:` is already configured.
 
 ### `addTailwind()` — Tailwind CSS v4
-- Installs `tailwindcss` + `@tailwindcss/vite` (the native Vite plugin — no PostCSS pipeline, no `tailwind.config.js`, no `postcss.config.js`).
+- Installs `tailwindcss` + `@tailwindcss/vite` into `devDependencies` (the native Vite plugin — no PostCSS pipeline, no `tailwind.config.js`, no `postcss.config.js`).
 - Programmatically injects `import tailwindcss from '@tailwindcss/vite'` and prepends `tailwindcss()` to the `plugins:` array of `vite.config.ts`.
 - Overwrites `src/index.css` with `@import "tailwindcss";`.
 
 ### `addZustand()`
-- Installs `zustand`.
+- Installs `zustand` (into `dependencies`).
 - Creates `src/store/counterStore.ts` — a typed example store (count/increment/decrement/reset).
 
 ### `addReactRouter()` / `addReactRouterWithZustand()`
-- Installs `react-router-dom`.
+- Installs `react-router-dom` (into `dependencies`).
 - Replaces `App.tsx` with a two-route dashboard (`/` and `/architecture`) styled with Tailwind classes when Tailwind is enabled, or clean classless HTML otherwise. When Zustand is also active, the composable layout wires the counter store across both routes (imported via `@/store/counterStore`).
 
 ### `addEslintPrettier()`
@@ -164,17 +170,19 @@ The core service for everything that happens after scaffolding. Snippet generati
 
 ## PackageManagerService (`src/services/PackageManagerService.ts`)
 
-Two methods, both spawning with `stdio: 'inherit'` and `shell: true` on Windows:
+Two methods, both spawning with `stdio: 'inherit'` and `shell: true` on Windows; every spawned child is registered in the child-process registry (`utils/childProcesses.ts`) so interrupts can terminate the whole process tree:
 
 - `install(cwd)` — `npm install` / `pnpm install` / `yarn install` in the project directory.
-- `addPackages(packages, cwd, dev)` — `npm install [--save-dev]` / `pnpm add [-D]` / `yarn add [-D]`; a no-op for empty lists.
+- `addPackages(packages, cwd, dev)` — `npm install [-D]` / `pnpm add [-D]` / `yarn add [-D]`; a no-op for empty lists.
+
+When `--skip-install` is active, `FeatureService` swaps installs for `installOrRecord()`: each package's latest version is resolved through `npm view <pkg> version` and written as `^<version>` into the generated `package.json` under `dependencies` or `devDependencies` (a failed lookup throws a clear error, which triggers the standard rollback).
 
 ## Doctor Command (`src/commands/doctor.ts`)
 
 Checks the local environment and renders a dashboard-style summary:
 
 - **Checks (run concurrently via `Promise.all`):** Node.js version (must be `>= 18`), npm, git, pnpm, yarn.
-- **Mandatory checks:** Node.js, npm, git — any failure yields a hard error verdict. pnpm and yarn are optional and only produce a soft `Not installed (optional)` notice.
+- **Mandatory checks:** Node.js and npm — any failure yields a hard error verdict. git, pnpm, and yarn are optional: a missing tool produces a soft warning that also shows the check's install URL (git is optional because `create` never needs it).
 - Missing package managers are reported with their correct install URLs: `https://pnpm.io/installation`, `https://yarnpkg.com`, `https://www.npmjs.com`.
 - Binary discovery uses `where` on Windows and `which` elsewhere.
 
@@ -193,6 +201,7 @@ Checks the local environment and renders a dashboard-style summary:
 
 - `logger` — chalk-based, emoji-free: `success` / `error` / `warning` / `info` / `log` / `step` / `header` / `command` / `link`.
 - `Spinner` / `createSpinner()` — thin ora wrapper (`start` / `update` / `succeed` / `fail` / `stop` / `isActive`).
+- `childProcesses` — registry of spawned children (`trackChildProcess`) plus `killAllChildProcesses()` for interrupt cleanup (tree-kills via `taskkill /T /F` on Windows, `SIGTERM` elsewhere).
 
 ## Build & Development
 
@@ -210,9 +219,9 @@ npm pack              # Build the installable tarball
 
 ```bash
 npm pack                                # produces devboiler-<version>.tgz
-npm install -g ./devboiler-1.0.3.tgz    # simulate a registry install
+npm install -g ./devboiler-1.0.4.tgz    # simulate a registry install
 devboiler create test-app --add-tailwind --add-zustand --add-react-router --add-eslint-prettier
-devboiler create test-app --skip-install # interactive: prompts PM + features
+devboiler create test-app --yes         # fully headless, zero features
 devboiler doctor
 npm uninstall -g devboiler               # cleanup
 ```
@@ -241,9 +250,8 @@ The published package contains `dist`, `bin`, `assets`, `README.md`, `LICENSE`, 
 ## Known Limitations
 
 - No automated tests yet (a Vitest setup is the recommended next step).
-- A fully headless "all features off" run is currently not expressible: omitting every `--add-*` flag always drops into the interactive feature prompts (in non-TTY environments, `prompts` cannot run interactively).
-- `--skip-install` skips only step 4; feature packages are still installed individually during step 3.
-- Rollback covers thrown errors only; there is no SIGINT (Ctrl+C) handler, so a manual interrupt leaves the partial directory in place.
+- `--skip-install` requires network access: feature package versions are resolved through `npm view`, so an offline run exits with a clear error and rolls back the partially created project.
+- Ctrl+C cleanup kills the process tree of every tracked child; on Windows this relies on `taskkill /T /F`, and the directory removal retries briefly to work around file locks held just after processes are terminated.
 
 ## Future Extensibility
 
