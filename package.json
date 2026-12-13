@@ -12,6 +12,9 @@
     "clean": "rimraf dist",
     "lint": "eslint src --ext .ts",
     "format": "prettier --write src/**/*.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "node scripts/e2e.mjs",
     "prepublishOnly": "npm run clean && npm run build",
     "link": "npm link"
   },
@@ -52,15 +55,16 @@
   },
   "devDependencies": {
     "@types/fs-extra": "^11.0.4",
-    "rimraf": "^5.0.5",
     "@types/node": "^20.11.0",
     "@types/prompts": "^2.4.9",
     "@typescript-eslint/eslint-plugin": "^7.18.0",
     "@typescript-eslint/parser": "^7.18.0",
     "eslint": "^8.57.0",
     "prettier": "^3.3.3",
+    "rimraf": "^5.0.5",
     "ts-node": "^10.9.2",
-    "typescript": "^5.6.2"
+    "typescript": "^5.6.2",
+    "vitest": "^3.2.7"
   },
   "files": [
     "dist",

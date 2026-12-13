@@ -37,5 +37,20 @@ module.exports = {
     {
       files: ['*.ts'],
     },
+    {
+      // Test files are excluded from tsconfig.json (they are not part of the
+      // compiled output), so type-aware linting cannot resolve them. Disable
+      // the type-checked rules for tests only; production code keeps them.
+      files: ['src/**/*.test.ts'],
+      extends: ['plugin:@typescript-eslint/disable-type-checked'],
+    },
+    {
+      // Tooling files outside the tsconfig project (the lint config itself,
+      // plain-JS scripts, and the vitest config) would fail typed linting
+      // with "that TSConfig does not include this file". Keep parsing them,
+      // but drop the type-checked layer, which requires parserOptions.project.
+      files: ['**/*.cjs', '**/*.mjs', 'vitest.config.ts'],
+      extends: ['plugin:@typescript-eslint/disable-type-checked'],
+    },
   ],
 };

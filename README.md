@@ -7,6 +7,7 @@
 ### The Hyper-Minimalist, Zero-Bloat Scaffolder for Modern Web Stacks
 
 [![npm version](https://img.shields.io/npm/v/devboiler.svg?style=flat-square&color=zinc)](https://www.npmjs.com/package/devboiler)
+[![CI](https://github.com/natededev/devboiler-cli/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/natededev/devboiler-cli/actions/workflows/ci.yml)
 [![license](https://img.shields.io/github/license/natededev/devboiler-cli?style=flat-square&color=zinc)](LICENSE)
 
 ---
@@ -156,6 +157,24 @@ DevBoiler was designed around a simple principle:
 No hidden abstractions. No opinionated framework layers. No unnecessary dependencies. No vendor lock-in.
 
 The generated project remains fully transparent, allowing developers to work directly with upstream tooling and official documentation while maintaining complete control over their codebase.
+
+---
+
+## 🤝 Contributing
+
+Bug reports, feature ideas, and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the full guide and commit conventions.
+
+Local development checks:
+
+```bash
+npm run build       # type-check and compile src/ to dist/
+npm run lint        # ESLint over src/
+npm test            # unit tests (Vitest, offline)
+npm run test:watch  # unit tests in watch mode
+npm run test:e2e    # full smoke test: build → npm pack → install the tarball → scaffold with every feature → build + lint the generated app (needs network)
+```
+
+CI runs the first three checks on Node 20 and 22 (ubuntu-latest) plus Node 22 (windows-latest) for every push to and pull request against `main`. The E2E smoke test runs on pull requests to `main` and weekly on Mondays, catching upstream `create-vite` drift.
 
 ---
 

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Automated unit test suite built on Vitest (`npm test`, `npm run test:watch`), covering the project-name and package-manager validation schemas, base-template cleanup (demo file removal, favicon stamping, rebranded title), the generated `format` script, dependency placement (`dependencies` vs `devDependencies`), and `@/*` tsconfig alias patching. Tests run offline against temporary fixture directories in `os.tmpdir()` and are excluded from the compiled output and the npm package.
+- End-to-end smoke test (`npm run test:e2e`, deliberately separate from `npm test`): builds the CLI, packs it, installs the tarball into a temporary directory, scaffolds a project headlessly with every feature enabled, then builds and lints the generated app.
+- GitHub Actions CI (`.github/workflows/ci.yml`): build, lint, and unit tests on pushes to and pull requests targeting `main` — Node 20 and 22 on ubuntu-latest, plus Node 22 on windows-latest.
+- Weekly E2E workflow (`.github/workflows/e2e.yml`): runs the smoke test every Monday, on manual dispatch, and on pull requests to `main`, catching upstream `create-vite` drift early.
+- Dependabot configuration for npm and GitHub Actions dependencies (weekly).
+- `CONTRIBUTING.md` with development setup, commands, and commit style; the README now shows a CI status badge and a Contributing section.
+
 ## [1.0.4] - 2026-12-03
 
 ### Added
