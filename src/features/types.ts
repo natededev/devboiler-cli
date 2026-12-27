@@ -1,9 +1,14 @@
-import type { PackageManager } from '../types/index.js';
+import type { AiTool, PackageManager } from '../types/index.js';
 
 /**
  * Identifier of every feature `devboiler add` understands.
  */
-export type FeatureId = 'tailwind' | 'zustand' | 'react-router' | 'eslint-prettier';
+export type FeatureId =
+  | 'tailwind'
+  | 'zustand'
+  | 'react-router'
+  | 'eslint-prettier'
+  | 'ai-rules';
 
 /**
  * Minimal shape of a project's package.json that the add flow reads.
@@ -26,6 +31,11 @@ export interface ProjectContext {
   skipInstall: boolean;
   packageJson: PackageJsonData;
   packageJsonRaw: string;
+  /**
+   * AI tools selected for the `ai-rules` feature. Other features ignore it.
+   * Undefined means "use the defaults" when the feature runs in headless mode.
+   */
+  aiTools?: AiTool[];
 }
 
 /**

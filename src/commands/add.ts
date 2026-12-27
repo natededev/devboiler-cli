@@ -6,8 +6,9 @@ import {
   FileTransaction,
   runAdd,
   buildFeatureListLines,
+  parseAiTools,
 } from '../features/index.js';
-import type { PackageManager } from '../types/index.js';
+import type { AiTool, PackageManager } from '../types/index.js';
 
 /**
  * Register the `add` command.
@@ -19,9 +20,16 @@ import type { PackageManager } from '../types/index.js';
 export function addCommand(program: Command): void {
   program
     .command('add')
-    .argument('[feature]', 'feature id (tailwind, zustand, react-router, eslint-prettier)')
+    .argument(
+      '[feature]',
+      'feature id (tailwind, zustand, react-router, eslint-prettier, ai-rules)'
+    )
     .option('-y, --yes', 'apply without asking for confirmation')
     .option('--dry-run', 'print the planned changes without writing anything')
+    .option(
+      '--tools <tools>',
+      'AI tools for ai-rules: claude, gemini, copilot, cline, cursor, all'
+    )
     .option(
       '-p, --package-manager <manager>',
       'package manager (npm, pnpm, yarn) — defaults to the project lockfile'
@@ -81,6 +89,18 @@ export function addCommand(program: Command): void {
           packageManagerSchema.parse(flagPackageManager);
         }
 
+        let aiTools: AiTool[] | undefined;
+        if (typeof options?.tools === 'string') {
+          try {
+            aiTools = parseAiTools(options.tools);
+          } catch (error) {
+            logger.error(
+              error instanceof Error ? error.message : String(error)
+            );
+            process.exit(1);
+          }
+        }
+
         const projectRoot = process.cwd();
         transaction = new FileTransaction(projectRoot);
 
@@ -92,6 +112,7 @@ export function addCommand(program: Command): void {
           dryRun: options?.dryRun === true,
           yes: options?.yes === true,
           force: options?.force === true,
+          aiTools,
           transaction,
         });
 

@@ -35,7 +35,9 @@ Example usage:
   ${chalk.cyan('devboiler create my-app --yes')}     Create non-interactively (npm, no features)
   ${chalk.cyan('devboiler create my-app -p pnpm')}   Create with pnpm package manager
   ${chalk.cyan('devboiler create my-app --add-tailwind --add-zustand')}  Create with features
+  ${chalk.cyan('devboiler create my-app --ai all')}  Create with AI instruction files (AGENTS.md + tool files)
   ${chalk.cyan('devboiler add tailwind')}            Add Tailwind to an existing Vite + React project
+  ${chalk.cyan('devboiler add ai-rules --tools all')}  Generate AI instruction files for an existing project
   ${chalk.cyan('devboiler add tailwind --dry-run')}  Preview the changes without writing them
 
 For more information, visit: ${chalk.blue.underline('https://github.com/natededev/devboiler-cli')}

@@ -41,10 +41,12 @@ devboiler-cli/
 │   │   ├── zustand.ts            # Zustand plan
 │   │   ├── react-router.ts       # React Router plan
 │   │   ├── eslint-prettier.ts    # ESLint + Prettier plan
+│   │   ├── ai-rules.ts           # AI instruction files plan (add + create --ai)
 │   │   ├── diff.ts               # Unified diff renderer
 │   │   ├── apply.ts              # FileTransaction + applyPlan (rollback)
-│   │   ├── runAdd.ts             # Testable add orchestration
-│   │   └── features.test.ts      # Offline feature tests
+│   │   ├── runAdd.ts             # Testable add orchestration (+ AGENTS.md refresh)
+│   │   ├── features.test.ts      # Offline feature tests
+│   │   └── ai-rules.test.ts      # Offline AI-rules tests
 │   ├── schemas/
 │   │   └── index.ts              # Zod validation schemas
 │   ├── services/
@@ -53,6 +55,7 @@ devboiler-cli/
 │   │   ├── FeatureService.ts     # Cleanup + feature injection
 │   │   ├── PackageManagerService.ts # Package installation
 │   │   ├── snippets.ts           # Shared generators (create + add)
+│   │   ├── aiRules.ts            # AI rule detection, generation, managed blocks
 │   │   └── dependencyRecorder.ts # --skip-install version recording
 │   ├── types/
 │   │   └── index.ts              # TypeScript type definitions
@@ -86,12 +89,13 @@ Sets up Commander.js with:
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `[feature]` | `tailwind`, `zustand`, `react-router`, or `eslint-prettier` | Listed with exit code 1 when missing/unknown |
+| `[feature]` | `tailwind`, `zustand`, `react-router`, `eslint-prettier`, or `ai-rules` | Listed with exit code 1 when missing/unknown |
 | `--yes`, `-y` | Apply without confirmation and skip the uncommitted-changes question | `false` |
 | `--dry-run` | Print the preview, then exit 0 without writing or installing | `false` |
 | `-p, --package-manager <manager>` | npm, pnpm, or yarn | Detected from the lockfile, npm fallback |
 | `--skip-install` | Record the latest package versions in package.json instead of installing | `false` |
 | `--force` | Skip the uncommitted-changes confirmation | `false` |
+| `--tools <list>` | For `ai-rules`: `claude`, `gemini`, `copilot`, `cline`, `cursor`, `all` | Prompted interactively; Claude when `--yes` |
 
 The command itself stays thin: argument parsing, `packageManagerSchema` validation, the `FileTransaction` wiring for interrupts, and exit codes. The workflow lives in `runAdd()`:
 
@@ -108,6 +112,7 @@ Feature rules are deliberately conservative:
 - `zustand` — `zustand` dependency plus `src/store/counterStore.ts` only when missing.
 - `react-router` — `react-router-dom` dependency plus `src/router.tsx` (a small `createBrowserRouter` example). `App.tsx`/`main.tsx` are never modified; the two wiring imports are printed.
 - `eslint-prettier` — devDependencies `prettier` + `eslint-config-prettier`; `.prettierrc` when no Prettier config exists; the `format` script; a flat config is preserved as `eslint.config.base.<ext>` and re-exported with `eslint-config-prettier`. A config without `export default` (or with an existing base file) is left untouched with instructions.
+- `ai-rules` — `AGENTS.md` plus `CLAUDE.md` (`@AGENTS.md` import), `GEMINI.md` (`@AGENTS.md` import), `.github/copilot-instructions.md` (summary + pointer), and/or `.clinerules/devboiler.md` (same managed content). `cursor` adds no file. Content is generated from package.json, tsconfig, and the file tree; see the AI rules section below. When another feature is added and `AGENTS.md` already has a managed block, `runAdd()` regenerates it against the projected post-apply project and merges it into the same plan.
 
 ## Create Command (`src/commands/create.ts`)
 
@@ -123,6 +128,7 @@ Feature rules are deliberately conservative:
 | `--add-zustand` | Add Zustand | `false` |
 | `--add-react-router` | Add React Router | `false` |
 | `--add-eslint-prettier` | Add ESLint + Prettier | `false` |
+| `--ai [tools]` | Generate AI assistant rules (`AGENTS.md` + tool files; comma-separated list or `all`) | `false` (no AI files) |
 
 There is intentionally no `--template` option: React + Vite + TypeScript is the fixed stack.
 
@@ -131,6 +137,7 @@ There is intentionally no `--template` option: React + Vite + TypeScript is the 
 1. **Project name** — taken from the argument, or prompted with live Zod validation. With `--yes` there are no prompts: a missing name exits with a clear error.
 2. **Package manager** — the `-p/--package-manager` flag applies in every mode. Any headless run (`--yes` or an `--add-*` flag) defaults to npm; the prompt only appears in fully interactive runs. An invalid value fails fast through `packageManagerSchema` before any prompts.
 3. **Features** — `--yes` or any `--add-*` flag makes the run headless: the four flags map directly to the feature set and unspecified ones default to `false` (`--yes` alone produces a zero-feature baseline). With no flags at all, DevBoiler prompts for each feature toggle.
+4. **AI rules** — `--ai` alone selects the default tools (Claude); `--ai claude,gemini` selects specific tools; `--ai all` selects every target. When `--ai` is absent, interactive runs ask one “Generate AI assistant rules?” question followed by a tool multi-select, while `--yes` generates no AI files. `aiTools` is carried on `ProjectConfig` and `null` means “no AI files”.
 
 The resolved inputs are re-validated through `createOptionsSchema` before scaffolding starts.
 
@@ -154,8 +161,11 @@ Final step: Installing dependencies (omitted with --skip-install, which instead
 records feature package versions via npm view and prints the install command)
   → PackageManagerService.install()
 
-Progress step numbers are computed dynamically: 4 steps with features plus an
-install, 3 without features, 2 with --skip-install and no features.
+Last step: Generating AI assistant rules (only when --ai / the prompt selected tools)
+  → writeAiRulesFiles()  (same plan/apply/rollback machinery as `add`)
+
+Progress step numbers are computed dynamically from the enabled features, the
+install step, and the AI rules step.
 ```
 
 ### Error Rollback
@@ -211,6 +221,16 @@ The core service for everything that happens after scaffolding. Snippet generati
 - A defensive fallback generates the standard create-vite flat config (and installs its stack) when the template shipped without one.
 - Writes `.prettierrc` (single quotes, ES5 trailing commas, 80-char width, LF, etc.).
 - Adds a `"format": "prettier --write ."` script to the generated `package.json` so the `npm run format` hint printed after scaffolding refers to a real script.
+
+## AI Rules (`src/services/aiRules.ts` + `src/features/ai-rules.ts`)
+
+The shared generator for `devboiler add ai-rules` and `devboiler create --ai`.
+
+- **Targets:** `AGENTS.md` is always written. `CLAUDE.md` and `GEMINI.md` contain a short intro plus `@AGENTS.md` (the documented import syntax for both tools). `.github/copilot-instructions.md` carries a short stack/command summary plus a pointer to `AGENTS.md`. `.clinerules/devboiler.md` carries the same managed content as `AGENTS.md`. `cursor` adds no file because Cursor reads `AGENTS.md` directly; the CLI says so in its notes. `all` selects every target.
+- **Facts from the project:** package.json (React/Vite majors, TypeScript, Tailwind v4 and the Vite plugin, Zustand, React Router, Prettier/ESLint), tsconfig (`strict`, `@/*` paths), `vite.config.ts`, and existence checks for known folders/files. Commands list only the `dev`/`build`/`lint`/`format`/`test`/`preview` scripts that actually exist, using the detected package manager. Sections and bullets are omitted when the fact is absent.
+- **Managed block:** `applyManagedBlock()` returns `create` (missing file), `update` (replace only the marked region), `append` (no markers — keep user text and add the block), or `unchanged` (idempotent re-runs). Content outside the markers is never rewritten.
+- **Auto-refresh:** `planAgentsRefresh()` overlays the pending `FeaturePlan` (packages plus created/modified file contents) on a `ProjectSnapshot`, regenerates `AGENTS.md`, and `mergePlans()` folds it into the feature’s plan. It only runs when `AGENTS.md` already contains a managed block.
+- **Create flow:** `writeAiRulesFiles()` plans against the finished project and applies through `applyPlan()`, so a failure rolls the files back through the same transaction used by `add`.
 
 ## PackageManagerService (`src/services/PackageManagerService.ts`)
 

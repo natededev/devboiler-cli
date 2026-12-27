@@ -1,6 +1,6 @@
 # DevBoiler CLI — Core Architecture & Command Manifest 📘
 
-This document is the source of truth for the internal mechanics, command patterns, and system lifecycle requirements of the DevBoiler CLI project toolchain. It reflects the code as of v1.1.0.
+This document is the source of truth for the internal mechanics, command patterns, and system lifecycle requirements of the DevBoiler CLI project toolchain. It reflects the code as of v1.2.0.
 
 ---
 
@@ -48,7 +48,8 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
   1. *Project name:* the CLI argument is validated and used as-is; when absent, an interactive prompt with live Zod validation appears.
   2. *Package manager:* the `-p/--package-manager` flag applies in every mode. Any headless run (`--yes` or an `--add-*` flag) defaults to npm when the flag was not provided; the select prompt only appears in fully interactive runs. Invalid values fail fast through the Zod schema before any prompting.
   3. *Features:* `--yes` or any `--add-*` flag makes the run headless — the four flags map directly to the feature set and unspecified features default to false. With zero flags, each feature toggle is prompted interactively. `--yes` additionally requires a project name and exits with a clear error when it is missing.
-- **Flags:** `--add-tailwind`, `--add-zustand`, `--add-react-router`, `--add-eslint-prettier`, `--skip-install`, `--yes`/`-y`, `-p, --package-manager <npm|pnpm|yarn>`. There is no `--template` option.
+- **Flags:** `--add-tailwind`, `--add-zustand`, `--add-react-router`, `--add-eslint-prettier`, `--ai [tools]`, `--skip-install`, `--yes`/`-y`, `-p, --package-manager <npm|pnpm|yarn>`. There is no `--template` option.
+- **AI-ready projects (`--ai [tools]`):** runs last, after features and installation, so `AGENTS.md` describes the finished project. `--ai` alone selects the default tool (Claude); `--ai claude,cursor` selects specific tools; `all` expands to every target. Interactive runs ask one “Generate AI assistant rules?” question plus a tool multi-select instead. `--yes` without `--ai` generates no AI files.
 - **Rollback:** any thrown error sweeps the target directory before exit; SIGINT/SIGTERM get the same treatment (tracked child processes are terminated first), exiting with code 130.
 
 ### `devboiler add <feature>`
@@ -65,6 +66,9 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
 - **Transactional apply:** `FileTransaction` snapshots every planned file plus `package.json` and the lockfiles before the first write. Any failure (including the install) restores the snapshots, deletes files the run created (and prunes empty directories), then exits 1. SIGINT/SIGTERM do the same and exit 130.
 - **Conservative edits:** Tailwind skips `vite.config.ts` when the `plugins: [...]` shape is not recognized and prints the exact lines; ESLint configs without `export default` are never rewritten; `react-router` never touches `App.tsx` or `main.tsx`; an existing file is never overwritten.
 - **`--skip-install`:** packages are not installed; their latest versions are resolved via `npm view` and recorded in the correct package.json section, matching the create flow.
+- **`ai-rules` feature:** `--tools` accepts `claude`, `gemini`, `copilot`, `cline`, `cursor`, or `all`. `detect()` plans the files and reports "already present" only when the managed content is current. `plan()` creates missing files and modifies existing ones through the managed-block rules below; `cursor` adds no file and is reported in the notes. Without `--tools` and `--yes`, a multi-select prompt picks the tools; with `--yes` the default is Claude.
+- **Managed block:** every generated file wraps its content in `<!-- devboiler:begin -->` / `<!-- devboiler:end -->`. Re-runs replace only that region; a file without markers gets the block appended; identical content produces no diff.
+- **Auto-refresh:** after planning any other feature, `runAdd` overlays the pending plan (packages and file contents) onto a project snapshot, regenerates an existing `AGENTS.md` managed block from the projected state, and merges it into the same preview, confirmation, transaction, and rollback. No managed block means no refresh.
 
 ---
 
@@ -99,6 +103,8 @@ The `add` command's planning layer. Nothing here writes to disk until `apply.ts`
 - **`zustand.ts`** — plans the runtime package and `src/store/counterStore.ts` when missing.
 - **`react-router.ts`** — plans `react-router-dom` and a standalone `src/router.tsx`; prints the two imports needed to mount it and never edits `App.tsx` / `main.tsx`.
 - **`eslint-prettier.ts`** — plans the two dev packages, `.prettierrc`, the `format` script, and a Prettier wrapper around an existing flat config (original preserved as `eslint.config.base.<ext>`); unreadable configs are left alone with instructions.
+- **`ai-rules.ts`** — plans `AGENTS.md` plus the selected tool files through `src/services/aiRules.ts`; also exports `writeAiRulesFiles()` for the final `create --ai` step. Detection reports the feature as present only when the managed content already matches.
+- **`src/services/aiRules.ts`** — tool targets, managed-block helpers, project snapshots/overlays, fact collection, AGENTS.md/tool content generators, `planAgentsRefresh()`, and `mergePlans()`. All file reads go through a snapshot so the create flow, the add flow, and auto-refresh share one implementation.
 - **`diff.ts`** — LCS line diff with unified hunk headers and chalk colors.
 - **`apply.ts`** — `FileTransaction` (snapshots, rollback, commit) and `applyPlan()` (creates → modifies → install/record, rollback on error); the installer and recorder are injectable for tests.
 - **`runAdd.ts`** — the testable orchestration used by the command: project gate, git safety, presence check, preview, confirmation, apply. It never calls `process.exit`.

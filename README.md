@@ -51,6 +51,7 @@ npx devboiler create
 | `devboiler create [name]` | Scaffold a new React + Vite + TypeScript project (interactive) |
 | `devboiler create [name] --yes` | Scaffold non-interactively (npm, no features) |
 | `devboiler add <feature>` | Add one feature to an existing Vite + React project |
+| `devboiler add ai-rules` | Generate `AGENTS.md` and AI tool instruction files |
 | `devboiler doctor` | Check Node.js, npm, pnpm, yarn, and git availability |
 
 ---
@@ -85,6 +86,7 @@ Available features:
 | `zustand` | `zustand` as a dependency and `src/store/counterStore.ts` (only when the file does not exist) |
 | `react-router` | `react-router-dom` as a dependency and `src/router.tsx` with a small `createBrowserRouter` example. `App.tsx` and `main.tsx` are not modified; the two imports needed to mount the router are printed |
 | `eslint-prettier` | `prettier` + `eslint-config-prettier` as devDependencies, `.prettierrc` when no Prettier config exists, the `format` script, and `eslint-config-prettier` layered on top of an existing flat `eslint.config.js/mjs/ts` (an unreadable config is left untouched and instructions are printed) |
+| `ai-rules` | `AGENTS.md` plus instruction files for the tools selected with `--tools` (see [AI-ready projects](#-ai-ready-projects)). Reuses the same plan/preview/apply/rollback flow |
 
 If `vite.config.ts` does not use the expected `plugins: [...]` shape, the CLI does not guess: it skips that edit and prints the exact lines to add.
 
@@ -95,6 +97,39 @@ If `vite.config.ts` does not use the expected `plugins: [...]` shape, the CLI do
 | `-p, --package-manager <npm \| pnpm \| yarn>` | Override the lockfile-based detection |
 | `--skip-install` | Record the latest package versions in `package.json` instead of installing them |
 | `--force` | Skip the uncommitted-changes confirmation |
+| `--tools <list>` | For `add ai-rules`: `claude`, `gemini`, `copilot`, `cline`, `cursor`, or `all` (comma-separated) |
+
+---
+
+## 🤖 AI-ready projects
+
+`devboiler` can write instruction files that tell AI coding assistants how a project is actually built, so they stop guessing about the stack, commands, and conventions.
+
+```bash
+# for a new project
+devboiler create my-app --ai all
+
+# for an existing Vite + React project
+devboiler add ai-rules --tools claude,gemini,copilot,cline
+```
+
+Every run generates `AGENTS.md` — the shared instruction file — with a placeholder for you to describe the project, plus sections derived from real detection: React/Vite versions, TypeScript strictness, Tailwind v4, Zustand, React Router, the scripts that exist in `package.json` (using the detected package manager), the folders that exist, and conventions that are truly configured (such as the `@/*` alias). A section or bullet only appears when the project really has it. The file also tells the assistant to run the build and lint before declaring a task done, not to add dependencies without asking, not to edit lockfiles by hand, and to keep changes small.
+
+| Tool | File | How it shares the rules |
+|------|------|-------------------------|
+| *(always)* | `AGENTS.md` | The cross-tool instruction file |
+| `claude` | `CLAUDE.md` | Imports `@AGENTS.md` (Claude Code's documented import syntax) |
+| `gemini` | `GEMINI.md` | Imports `@AGENTS.md` (Gemini CLI's `@file.md` import) |
+| `copilot` | `.github/copilot-instructions.md` | Short summary plus a pointer to `AGENTS.md` |
+| `cline` | `.clinerules/devboiler.md` | The same managed content as `AGENTS.md` |
+| `cursor` | — | Cursor reads `AGENTS.md` from the project root, so no extra file is created |
+| `all` | — | Every target above |
+
+`--ai` without a value (and `add ai-rules` without `--tools`) uses Claude by default. `create --yes` without `--ai` still creates no AI files. In interactive `create`, one extra question asks whether to generate AI rules and then which tools to select.
+
+**Refreshing.** Re-run `devboiler add ai-rules` to regenerate the files. Adding any other feature (`devboiler add zustand`, `devboiler add react-router`, …) also refreshes an existing `AGENTS.md` managed block as part of the same preview, confirmation, install, and rollback transaction.
+
+**Editing safely.** Everything devboiler writes lives between `<!-- devboiler:begin -->` and `<!-- devboiler:end -->`. Add your own notes above or below the markers — re-running replaces only the managed block. If a file already exists without markers, devboiler appends the block at the end instead of rewriting your content.
 
 ---
 

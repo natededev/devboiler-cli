@@ -15,7 +15,14 @@ import {
   packageManagerSchema,
   validateProjectName,
 } from '../schemas/index.js';
+import {
+  AI_TOOL_IDS,
+  DEFAULT_AI_TOOLS,
+  parseAiTools,
+  writeAiRulesFiles,
+} from '../features/index.js';
 import type {
+  AiTool,
   FeatureFlags,
   PackageManager,
   ProjectConfig,
@@ -77,49 +84,83 @@ async function promptPackageManager(): Promise<PackageManager> {
 }
 
 /**
- * Prompt for the optional feature toggles
+ * Prompt for the optional feature toggles, plus the AI rules question when the
+ * --ai flag was not supplied. The tool multi-select only appears when the user
+ * answers yes to the AI question.
  */
-async function promptFeatures(): Promise<FeatureFlags> {
-  const answers = await prompts(
-    [
-      {
-        type: 'confirm',
-        name: 'addTailwind',
-        message: 'Add Tailwind CSS?',
-        initial: false,
-      },
-      {
-        type: 'confirm',
-        name: 'addZustand',
-        message: 'Add Zustand (state management)?',
-        initial: false,
-      },
-      {
-        type: 'confirm',
-        name: 'addReactRouter',
-        message: 'Add React Router?',
-        initial: false,
-      },
-      {
-        type: 'confirm',
-        name: 'addEslintPrettier',
-        message: 'Add ESLint & Prettier?',
-        initial: false,
-      },
-    ],
+async function promptFeatures(askAiRules: boolean): Promise<{
+  features: FeatureFlags;
+  aiTools: AiTool[] | null;
+}> {
+  const questions: prompts.PromptObject[] = [
     {
-      onCancel: () => {
-        logger.error('Project creation cancelled');
-        process.exit(1);
-      },
-    }
-  );
+      type: 'confirm',
+      name: 'addTailwind',
+      message: 'Add Tailwind CSS?',
+      initial: false,
+    },
+    {
+      type: 'confirm',
+      name: 'addZustand',
+      message: 'Add Zustand (state management)?',
+      initial: false,
+    },
+    {
+      type: 'confirm',
+      name: 'addReactRouter',
+      message: 'Add React Router?',
+      initial: false,
+    },
+    {
+      type: 'confirm',
+      name: 'addEslintPrettier',
+      message: 'Add ESLint & Prettier?',
+      initial: false,
+    },
+  ];
+
+  if (askAiRules) {
+    questions.push({
+      type: 'confirm',
+      name: 'addAiRules',
+      message: 'Generate AI assistant rules?',
+      initial: false,
+    });
+    questions.push({
+      type: (prev): 'multiselect' | null =>
+        prev ? 'multiselect' : null,
+      name: 'aiTools',
+      message:
+        'Which tools should get instruction files? (AGENTS.md is always generated)',
+      choices: AI_TOOL_IDS.map((id) => ({
+        title: id === 'cursor' ? 'cursor (reads AGENTS.md)' : id,
+        value: id,
+        selected: DEFAULT_AI_TOOLS.includes(id),
+      })),
+      min: 1,
+      instructions: false,
+    });
+  }
+
+  const answers = await prompts(questions, {
+    onCancel: () => {
+      logger.error('Project creation cancelled');
+      process.exit(1);
+    },
+  });
+
+  const selectedTools = Array.isArray(answers.aiTools)
+    ? (answers.aiTools as AiTool[])
+    : [];
 
   return {
-    addTailwind: Boolean(answers.addTailwind),
-    addZustand: Boolean(answers.addZustand),
-    addReactRouter: Boolean(answers.addReactRouter),
-    addEslintPrettier: Boolean(answers.addEslintPrettier),
+    features: {
+      addTailwind: Boolean(answers.addTailwind),
+      addZustand: Boolean(answers.addZustand),
+      addReactRouter: Boolean(answers.addReactRouter),
+      addEslintPrettier: Boolean(answers.addEslintPrettier),
+    },
+    aiTools: selectedTools.length > 0 ? selectedTools : null,
   };
 }
 
@@ -147,6 +188,10 @@ function displaySummary(config: ProjectConfig): void {
   
   if (features.length > 0) {
     console.log(`  ${chalk.dim(features.join(', '))}`);
+  }
+
+  if (config.aiTools && config.aiTools.length > 0) {
+    console.log(`  ${chalk.dim(`AI rules: AGENTS.md + ${config.aiTools.join(', ')}`)}`);
   }
   
   console.log('');
@@ -190,6 +235,17 @@ function displaySuccess(config: ProjectConfig): void {
       logger.command(`  ${config.packageManager} run lint`);
       logger.command(`  ${config.packageManager} run format`);
     }
+  }
+
+  if (config.aiTools && config.aiTools.length > 0) {
+    console.log('');
+    console.log(
+      `  AI instructions: ${chalk.dim(
+        `AGENTS.md${
+          config.aiTools.includes('cursor') ? ' (Cursor reads this file)' : ''
+        }`
+      )}`
+    );
   }
   
   console.log('');
@@ -242,12 +298,16 @@ export function createCommand(program: Command): void {
     .option('--skip-install', 'skip installing dependencies')
     .option(
       '-y, --yes',
-      'skip all prompts: npm (or -p) is used and no features are added unless --add-* flags are set'
+      'skip all prompts: npm (or -p) is used and no features are added unless --add-* / --ai flags are set'
     )
     .option('--add-tailwind', 'add Tailwind CSS')
     .option('--add-zustand', 'add Zustand')
     .option('--add-react-router', 'add React Router')
     .option('--add-eslint-prettier', 'add ESLint & Prettier')
+    .option(
+      '--ai [tools]',
+      'generate AI assistant rules: AGENTS.md plus tool files (claude, gemini, copilot, cline, cursor, all; claude when omitted)'
+    )
     .description(
       'Scaffold a React + Vite + TypeScript project with optional features'
     )
@@ -278,6 +338,18 @@ export function createCommand(program: Command): void {
         const anyFeatureFlagSpecified = Object.values(answeredFeatures).some(
           (answered) => answered
         );
+
+        // --ai alone means the default tools; a value picks specific tools.
+        // When the flag is absent, interactive runs ask a single question and
+        // --yes runs generate no AI files (existing defaults stay untouched).
+        const aiFlag = options?.ai;
+        const aiFlagSpecified = aiFlag !== undefined && aiFlag !== false;
+        let aiTools: AiTool[] | null = null;
+        if (typeof aiFlag === 'string') {
+          aiTools = parseAiTools(aiFlag);
+        } else if (aiFlag === true) {
+          aiTools = [...DEFAULT_AI_TOOLS];
+        }
 
         // Fail fast on an invalid package manager before prompting
         if (flagPackageManager) {
@@ -314,9 +386,18 @@ export function createCommand(program: Command): void {
 
         // Features — any headless mode (--yes or an --add-* flag) uses the
         // passed flags directly (unspecified features default to false);
-        // otherwise prompt for each toggle
-        const features: FeatureFlags =
-          yes || anyFeatureFlagSpecified ? answeredFeatures : await promptFeatures();
+        // otherwise prompt for each toggle. The AI rules question is part of
+        // that prompt unless --ai was given.
+        let features: FeatureFlags;
+        if (yes || anyFeatureFlagSpecified) {
+          features = answeredFeatures;
+        } else {
+          const prompted = await promptFeatures(!aiFlagSpecified);
+          features = prompted.features;
+          if (!aiFlagSpecified) {
+            aiTools = prompted.aiTools;
+          }
+        }
 
         // Final validation through the Zod schema (name + package manager)
         const parsedOptions = createOptionsSchema.parse({
@@ -328,6 +409,7 @@ export function createCommand(program: Command): void {
 
         const config: ProjectConfig = {
           ...parsedOptions,
+          aiTools,
         };
 
         // Check if directory already exists
@@ -383,8 +465,12 @@ export function createCommand(program: Command): void {
           config.addZustand ||
           config.addReactRouter ||
           config.addEslintPrettier;
+        const hasAiRules = config.aiTools !== null && config.aiTools.length > 0;
         const totalSteps =
-          2 + (hasFeatures ? 1 : 0) + (config.skipInstall ? 0 : 1);
+          2 +
+          (hasFeatures ? 1 : 0) +
+          (config.skipInstall ? 0 : 1) +
+          (hasAiRules ? 1 : 0);
         let stepNumber = 0;
         const advanceStep = (): number => {
           stepNumber += 1;
@@ -446,6 +532,22 @@ export function createCommand(program: Command): void {
           logger.success('Dependencies installed');
         } else {
           logger.info('Skipping dependency installation (--skip-install)');
+        }
+
+        // Last step: describe the finished project to AI assistants. Running
+        // after install/feature setup means AGENTS.md reflects the real stack,
+        // scripts, and files rather than the pre-feature template.
+        if (hasAiRules && config.aiTools) {
+          logger.step(advanceStep(), totalSteps, 'Generating AI assistant rules');
+          const aiResult = await writeAiRulesFiles(
+            projectPath,
+            config.aiTools,
+            config.packageManager
+          );
+          logger.success(`Generated ${aiResult.paths.join(', ')}`);
+          for (const note of aiResult.notes) {
+            logger.info(note);
+          }
         }
 
         // Display success message

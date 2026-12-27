@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-27
+
+### Added
+- AI-ready projects. `devboiler create --ai [tools]` and `devboiler add ai-rules [--tools ...]` generate `AGENTS.md` plus tool-specific instruction files: `CLAUDE.md` (imports `@AGENTS.md`), `GEMINI.md` (imports `@AGENTS.md`), `.github/copilot-instructions.md` (short summary + pointer), and `.clinerules/devboiler.md` (same managed content). Cursor reads `AGENTS.md` directly, so no extra file is created.
+- Content comes from real project facts: React and Vite majors, TypeScript strictness, Tailwind v4 (and the absence of `tailwind.config`), Zustand, React Router, Prettier/ESLint, the scripts that exist in `package.json` with the detected package manager, folders that exist, and the `@/*` alias. Sections and bullets only appear when the corresponding fact is true.
+- Managed block (`<!-- devboiler:begin -->` / `<!-- devboiler:end -->`): re-runs replace only the block, a file without markers gets the block appended, and user text outside the markers is never rewritten. A second run produces no diff.
+- Auto-refresh: after a successful `devboiler add <other feature>`, an existing `AGENTS.md` managed block is regenerated from the post-apply project state and merged into the same plan, preview, confirmation, transaction, and rollback.
+- `add ai-rules` uses Claude by default, shows a multi-select when `--tools` is omitted and `--yes` is absent, and prints that Cursor reads `AGENTS.md`.
+- Interactive `create` gained one question (“Generate AI assistant rules?”) with a tool multi-select. `--ai` alone selects the default tools; `--yes` without `--ai` still creates no AI files.
+- 21 new offline Vitest cases (80 total) and a third E2E scenario: `create ai-app --yes --add-tailwind --add-zustand --ai claude,gemini,copilot,cline`, verify the generated files and facts, `add react-router --yes`, confirm `AGENTS.md` now mentions the router, then build and lint.
+
+### Changed
+- `devboiler create` progress now includes a “Generating AI assistant rules” step when `--ai` is used, and the summary lists the selected tools.
+- `devboiler add` help, README (“AI-ready projects”), `MANIFEST.md`, and `IMPLEMENTATION.md` document the new feature, managed block, and refresh behavior.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added
