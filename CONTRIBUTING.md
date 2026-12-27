@@ -26,18 +26,19 @@ npm ci
 | Command | What it does |
 | --- | --- |
 | `npm run build` | Type-checks and compiles `src/` to `dist/` |
+| `npm run typecheck` | Type-checks `src/` including test files (`tsconfig.typecheck.json`, no emit) |
 | `npm run dev` | Rebuilds on change |
 | `npm run lint` | ESLint over `src/` |
 | `npm run format` | Prettier over `src/**/*.ts` |
 | `npm test` | Unit tests (Vitest, offline, no network) |
 | `npm run test:watch` | Unit tests in watch mode |
-| `npm run test:e2e` | End-to-end smoke test: build → `npm pack` → install the tarball into a temp dir → `devboiler create e2e-app --yes --add-tailwind --add-zustand --add-react-router --add-eslint-prettier` → `npm run build` + `npm run lint` in the generated app. Needs network; not part of `npm test`. |
+| `npm run test:e2e` | End-to-end smoke test: build → `npm pack` → install the tarball into a temp dir → scaffold projects, add features (including the AI-ready scenario and AGENTS.md refresh), then `npm run build` + `npm run lint` in the generated apps. Needs network; not part of `npm test`. |
 
 ## Pull requests
 
 1. Create a feature branch.
 2. Make your change. Do not change CLI behavior unless the PR is explicitly about that.
-3. Run `npm run build`, `npm run lint`, and `npm test` locally — all must pass.
+3. Run `npm run build`, `npm run typecheck`, `npm run lint`, and `npm test` locally — all must pass.
 4. If your change touches scaffolding output or the create flow, also run `npm run test:e2e`.
 5. Update `CHANGELOG.md` under `[Unreleased]` (do not bump the version yourself).
 6. Open a pull request against `main`. CI runs on Node 20 and 22 (ubuntu-latest) and Node 22 (windows-latest); the E2E workflow runs on PRs to `main` and every Monday.

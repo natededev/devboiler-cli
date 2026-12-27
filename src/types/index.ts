@@ -4,6 +4,12 @@
 export type PackageManager = 'npm' | 'pnpm' | 'yarn';
 
 /**
+ * AI coding assistants DevBoiler can generate instruction files for.
+ * AGENTS.md is always generated, so no tool id represents it.
+ */
+export type AiTool = 'claude' | 'gemini' | 'copilot' | 'cline' | 'cursor';
+
+/**
  * Feature flags for progressive enhancement
  */
 export interface FeatureFlags {
@@ -25,7 +31,10 @@ export interface CreateProjectConfig {
 /**
  * Combined configuration with feature flags
  */
-export interface ProjectConfig extends CreateProjectConfig, FeatureFlags {}
+export interface ProjectConfig extends CreateProjectConfig, FeatureFlags {
+  /** Selected AI tools, or null when no AI instruction files should be made. */
+  aiTools: AiTool[] | null;
+}
 
 /**
  * Result of a single doctor diagnostic check

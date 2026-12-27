@@ -1,6 +1,6 @@
 {
   "name": "devboiler",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A developer scaffolding tool for React + Vite projects with modern tooling preconfigured",
   "bin": {
     "devboiler": "bin/devboiler.js"
@@ -9,6 +9,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "clean": "rimraf dist",
     "lint": "eslint src --ext .ts",
     "format": "prettier --write src/**/*.ts",

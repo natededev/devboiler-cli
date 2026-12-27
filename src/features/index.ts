@@ -2,6 +2,7 @@ import { tailwindFeature } from './tailwind.js';
 import { zustandFeature } from './zustand.js';
 import { reactRouterFeature } from './react-router.js';
 import { eslintPrettierFeature } from './eslint-prettier.js';
+import { aiRulesFeature } from './ai-rules.js';
 import type { FeatureDefinition } from './types.js';
 
 /**
@@ -12,6 +13,7 @@ export const FEATURES: FeatureDefinition[] = [
   zustandFeature,
   reactRouterFeature,
   eslintPrettierFeature,
+  aiRulesFeature,
 ];
 
 /**
@@ -38,3 +40,40 @@ export { applyPlan, FileTransaction, defaultInstallPackages, defaultRecordPackag
 export type { ApplyPlanOptions, PackageInstaller, PackageRecorder } from './apply.js';
 export { runAdd, buildPreviewLines, buildFeatureListLines } from './runAdd.js';
 export type { RunAddOptions, RunAddResult, AddStatus } from './runAdd.js';
+export { aiRulesFeature, writeAiRulesFiles } from './ai-rules.js';
+export type { AiRulesWriteResult } from './ai-rules.js';
+export {
+  AI_TOOL_IDS,
+  AI_TOOL_FILES,
+  DEFAULT_AI_TOOLS,
+  AGENTS_PATH,
+  MANAGED_BEGIN,
+  MANAGED_END,
+  parseAiTools,
+  dedupeTools,
+  hasManagedBlock,
+  applyManagedBlock,
+  createProjectSnapshot,
+  overlaySnapshot,
+  collectProjectFacts,
+  AGENTS_INTRO,
+  generateAgentsIntro,
+  generateAgentsManagedContent,
+  generateAgentsDocument,
+  generateToolIntro,
+  generateToolManagedContent,
+  generateToolDocument,
+  planAiRulesFiles,
+  buildAiRulesPlan,
+  planAgentsRefresh,
+  mergePlans,
+} from '../services/aiRules.js';
+export type {
+  ProjectFacts,
+  ProjectSnapshot,
+  ManagedBlockMode,
+  ManagedBlockResult,
+  AiRulesPlanFile,
+  GeneratedFileContent,
+} from '../services/aiRules.js';
+export type { AiTool } from '../types/index.js';

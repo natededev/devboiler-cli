@@ -12,9 +12,16 @@ import {
   applyPlan,
   FileTransaction,
 } from './index.js';
+import {
+  AI_TOOL_IDS,
+  DEFAULT_AI_TOOLS,
+  createProjectSnapshot,
+  mergePlans,
+  planAgentsRefresh,
+} from '../services/aiRules.js';
 import type { FeaturePlan } from './types.js';
 import type { PackageInstaller, PackageRecorder } from './apply.js';
-import type { PackageManager } from '../types/index.js';
+import type { AiTool, PackageManager } from '../types/index.js';
 
 export type AddStatus =
   | 'applied'
@@ -39,6 +46,10 @@ export interface RunAddOptions {
   /** Tests can inject install/record behavior. */
   installPackages?: PackageInstaller;
   recordPackages?: PackageRecorder;
+  /** AI tools for the ai-rules feature (headless runs default to claude). */
+  aiTools?: AiTool[];
+  /** Tests can inject the tool multi-select; defaults to an interactive prompt. */
+  selectAiTools?: (initial: AiTool[]) => Promise<AiTool[]>;
   /** Pass an existing transaction so interrupts can roll back. */
   transaction?: FileTransaction;
 }
@@ -144,6 +155,37 @@ async function defaultConfirm(
 }
 
 /**
+ * Multi-select shown by `devboiler add ai-rules` when --tools was not passed.
+ * AGENTS.md is always generated, so the prompt only picks the extra files.
+ */
+async function promptAiTools(initial: AiTool[]): Promise<AiTool[]> {
+  const { tools } = await prompts(
+    {
+      type: 'multiselect',
+      name: 'tools',
+      message:
+        'Which tools should get instruction files? (AGENTS.md is always generated)',
+      choices: AI_TOOL_IDS.map((id) => ({
+        title:
+          id === 'cursor' ? 'cursor (reads AGENTS.md, no extra file)' : id,
+        value: id,
+        selected: initial.includes(id),
+      })),
+      min: 1,
+      instructions: false,
+    },
+    {
+      onCancel: () => {
+        throw new Error('Cancelled');
+      },
+    }
+  );
+
+  const selected = Array.isArray(tools) ? (tools as AiTool[]) : [];
+  return selected.length > 0 ? selected : initial;
+}
+
+/**
  * Plan and (unless dry-run / declined) apply a single feature.
  * Contains no process.exit calls so it can be exercised directly in tests.
  */
@@ -179,6 +221,21 @@ export async function runAdd(options: RunAddOptions): Promise<RunAddResult> {
       )
     );
     return { status: 'invalid-project', exitCode: 1 };
+  }
+
+  // AI rules need a tool selection: --tools wins, --yes falls back to the
+  // defaults, and anything else shows the multi-select before planning.
+  if (feature.id === 'ai-rules') {
+    let aiTools: AiTool[] | undefined =
+      options.aiTools && options.aiTools.length > 0
+        ? options.aiTools
+        : undefined;
+    if (!aiTools) {
+      aiTools = options.yes
+        ? DEFAULT_AI_TOOLS
+        : await (options.selectAiTools ?? promptAiTools)(DEFAULT_AI_TOOLS);
+    }
+    project = { ...project, aiTools };
   }
 
   // Git safety: warn (and ask) before touching a dirty work tree.
@@ -219,7 +276,22 @@ export async function runAdd(options: RunAddOptions): Promise<RunAddResult> {
     return { status: 'already-present', exitCode: 0 };
   }
 
-  const plan = await feature.plan(project);
+  let plan = await feature.plan(project);
+
+  // Auto-refresh: when AGENTS.md already carries a devboiler managed block,
+  // regenerate it for the feature being added. The refresh is merged into this
+  // same plan, so it appears in this preview and is applied (and rolled back)
+  // together with the feature.
+  if (feature.id !== 'ai-rules') {
+    const snapshot = await createProjectSnapshot(
+      options.projectRoot,
+      project.packageManager
+    );
+    const refresh = await planAgentsRefresh(snapshot, plan);
+    if (refresh) {
+      plan = mergePlans(plan, refresh);
+    }
+  }
 
   output('');
   for (const line of buildPreviewLines(plan)) {
@@ -251,7 +323,7 @@ export async function runAdd(options: RunAddOptions): Promise<RunAddResult> {
   });
 
   output('');
-  output(chalk.green(`${feature.label} added successfully.`));
+  output(chalk.green(`${plan.label} added successfully.`));
   if (plan.notes.length > 0) {
     output('');
     output(chalk.bold('Next steps:'));

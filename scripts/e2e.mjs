@@ -2,7 +2,7 @@
 /**
  * End-to-end smoke test for the devboiler CLI (`npm run test:e2e`).
  *
- * Proves the shipped package works end to end in two scenarios:
+ * Proves the shipped package works end to end in three scenarios:
  *   1. full scaffold — builds the CLI, packs it, installs the tarball into a
  *      throwaway prefix, scaffolds a project headlessly with every feature
  *      enabled (devboiler create e2e-app --yes --add-*), verifies the files,
@@ -11,6 +11,10 @@
  *      checks that `add tailwind --dry-run` writes nothing, then runs
  *      `add tailwind --yes` and `add zustand --yes`, verifies the files, and
  *      builds + lints the project again.
+ *   3. AI-ready project — scaffolds `ai-app` with Tailwind, Zustand, and
+ *      `--ai claude,gemini,copilot,cline`, verifies AGENTS.md and the tool
+ *      files, then runs `add react-router --yes` and checks that AGENTS.md was
+ *      refreshed with the router before building and linting again.
  *
  * Any non-zero exit code fails the run. Needs network access (npm registry).
  * Kept separate from `npm test` because it is slow and hits the network.
@@ -30,6 +34,7 @@ const PROJECT_ROOT = path.resolve(
 const USE_SHELL = process.platform === 'win32';
 const APP_NAME = 'e2e-app';
 const ADD_APP_NAME = 'base';
+const AI_APP_NAME = 'ai-app';
 const CREATE_ARGS = [
   'create',
   APP_NAME,
@@ -38,6 +43,15 @@ const CREATE_ARGS = [
   '--add-zustand',
   '--add-react-router',
   '--add-eslint-prettier',
+];
+const AI_CREATE_ARGS = [
+  'create',
+  AI_APP_NAME,
+  '--yes',
+  '--add-tailwind',
+  '--add-zustand',
+  '--ai',
+  'claude,gemini,copilot,cline',
 ];
 
 /** Run a command to completion, inheriting stdio. Throws on non-zero exit. */
@@ -223,6 +237,96 @@ function verifyDryRunWritesNothing(cliBin, projectDir) {
   console.log('[e2e] add --dry-run wrote nothing');
 }
 
+/** Verify the AI-ready project scenario (create ai-app --ai ...). */
+function verifyAiScenario(projectDir) {
+  const expectedFiles = [
+    'AGENTS.md',
+    'CLAUDE.md',
+    'GEMINI.md',
+    '.github/copilot-instructions.md',
+    '.clinerules/devboiler.md',
+  ];
+  for (const relativePath of expectedFiles) {
+    if (!fs.existsSync(path.join(projectDir, relativePath))) {
+      throw new Error(`AI app is missing "${relativePath}"`);
+    }
+  }
+  if (
+    fs.existsSync(path.join(projectDir, 'CURSOR.md')) ||
+    fs.existsSync(path.join(projectDir, '.cursorrules'))
+  ) {
+    throw new Error('Cursor must not get an extra instruction file');
+  }
+
+  const agents = fs.readFileSync(path.join(projectDir, 'AGENTS.md'), 'utf8');
+  const expectedFacts = [
+    '<!-- devboiler:begin -->',
+    '<!-- devboiler:end -->',
+    '<!-- Describe what this project does -->',
+    'Tailwind CSS v4',
+    'Zustand',
+    'src/store/',
+    'npm run build',
+    'npm run lint',
+  ];
+  for (const fact of expectedFacts) {
+    if (!agents.includes(fact)) {
+      throw new Error(`AGENTS.md is missing "${fact}"`);
+    }
+  }
+  if (agents.includes('src/router.tsx')) {
+    throw new Error('AGENTS.md mentions the router before react-router was added');
+  }
+
+  const managedStart = agents.indexOf('<!-- devboiler:begin -->');
+  const overview = agents.indexOf('<!-- Describe what this project does -->');
+  if (overview === -1 || overview > managedStart) {
+    throw new Error(
+      'The Project overview placeholder must live outside the managed block'
+    );
+  }
+
+  for (const relativePath of ['CLAUDE.md', 'GEMINI.md']) {
+    const content = fs.readFileSync(path.join(projectDir, relativePath), 'utf8');
+    if (!content.includes('@AGENTS.md')) {
+      throw new Error(`"${relativePath}" does not import AGENTS.md`);
+    }
+  }
+
+  const copilot = fs.readFileSync(
+    path.join(projectDir, '.github/copilot-instructions.md'),
+    'utf8'
+  );
+  if (!copilot.includes('AGENTS.md')) {
+    throw new Error('Copilot instructions do not point at AGENTS.md');
+  }
+
+  console.log('[e2e] AI scenario content checks passed');
+}
+
+/** Verify that `add react-router` refreshed AGENTS.md and kept user text. */
+function verifyAgentsRefresh(projectDir) {
+  const agents = fs.readFileSync(path.join(projectDir, 'AGENTS.md'), 'utf8');
+  for (const fact of [
+    '<!-- devboiler:begin -->',
+    'React Router',
+    'src/router.tsx',
+    'createBrowserRouter',
+    'E2E overview survives the refresh.',
+  ]) {
+    if (!agents.includes(fact)) {
+      throw new Error(`Refreshed AGENTS.md is missing "${fact}"`);
+    }
+  }
+  if (agents.includes('<!-- Describe what this project does -->')) {
+    throw new Error('Refreshed AGENTS.md overwrote the edited Project overview');
+  }
+  if (!fs.existsSync(path.join(projectDir, 'src/router.tsx'))) {
+    throw new Error('add react-router did not create src/router.tsx');
+  }
+  console.log('[e2e] AGENTS.md auto-refresh checks passed');
+}
+
 function main() {
   console.log('[e2e] DevBoiler end-to-end smoke test');
   let tempRoot = '';
@@ -280,6 +384,28 @@ function main() {
     run('npm', ['run', 'build'], addProjectDir);
     run('npm', ['run', 'lint'], addProjectDir);
     console.log('[e2e] scenario 2 (add to existing project) passed');
+
+    // 7. Scenario 3: AI-ready project + AGENTS.md auto-refresh
+    run('node', [cliBin, ...AI_CREATE_ARGS], workspaceDir);
+    const aiProjectDir = path.join(workspaceDir, AI_APP_NAME);
+    verifyAiScenario(aiProjectDir);
+
+    // Edit the user-owned overview; the auto-refresh must leave it untouched.
+    const agentsPath = path.join(aiProjectDir, 'AGENTS.md');
+    const agentsBefore = fs.readFileSync(agentsPath, 'utf8');
+    fs.writeFileSync(
+      agentsPath,
+      agentsBefore.replace(
+        '<!-- Describe what this project does -->',
+        'E2E overview survives the refresh.'
+      )
+    );
+
+    run('node', [cliBin, 'add', 'react-router', '--yes'], aiProjectDir);
+    verifyAgentsRefresh(aiProjectDir);
+    run('npm', ['run', 'build'], aiProjectDir);
+    run('npm', ['run', 'lint'], aiProjectDir);
+    console.log('[e2e] scenario 3 (AI-ready project) passed');
 
     console.log(
       '\n[e2e] PASS: install + scaffold + add + build + lint all succeeded.'

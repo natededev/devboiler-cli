@@ -1,8 +1,9 @@
 name: E2E
 
 # Weekly smoke test against the real create-vite template: builds the CLI,
-# packs it, installs the tarball into a clean prefix, scaffolds a project
-# with every feature enabled, then builds and lints the generated app.
+# packs it, installs the tarball into a clean prefix, scaffolds projects with
+# every feature enabled and with AI rules, adds features (including the
+# AGENTS.md auto-refresh), then builds and lints the generated apps.
 # This catches upstream create-vite drift early.
 
 on:
