@@ -2,7 +2,7 @@
 
 import { Command } from 'commander';
 import chalk from 'chalk';
-import { createCommand, doctorCommand } from './commands/index.js';
+import { createCommand, addCommand, doctorCommand } from './commands/index.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -35,6 +35,8 @@ Example usage:
   ${chalk.cyan('devboiler create my-app --yes')}     Create non-interactively (npm, no features)
   ${chalk.cyan('devboiler create my-app -p pnpm')}   Create with pnpm package manager
   ${chalk.cyan('devboiler create my-app --add-tailwind --add-zustand')}  Create with features
+  ${chalk.cyan('devboiler add tailwind')}            Add Tailwind to an existing Vite + React project
+  ${chalk.cyan('devboiler add tailwind --dry-run')}  Preview the changes without writing them
 
 For more information, visit: ${chalk.blue.underline('https://github.com/natededev/devboiler-cli')}
 `
@@ -42,6 +44,7 @@ For more information, visit: ${chalk.blue.underline('https://github.com/natedede
 
   // Register commands
   createCommand(program);
+  addCommand(program);
   doctorCommand(program);
 
   // Parse arguments

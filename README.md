@@ -46,6 +46,56 @@ Launch the interactive setup wizard globally instantly without installation:
 npx devboiler create
 ```
 
+| Command | Purpose |
+|---------|---------|
+| `devboiler create [name]` | Scaffold a new React + Vite + TypeScript project (interactive) |
+| `devboiler create [name] --yes` | Scaffold non-interactively (npm, no features) |
+| `devboiler add <feature>` | Add one feature to an existing Vite + React project |
+| `devboiler doctor` | Check Node.js, npm, pnpm, yarn, and git availability |
+
+---
+
+## ➕ Add features to an existing project
+
+`devboiler add` layers one feature onto a project you already have. It expects the current folder to contain a `package.json` that lists `react` and `vite` — the same stack `create` produces. The package manager is taken from the lockfile (`package-lock.json`, `pnpm-lock.yaml`, or `yarn.lock`), falling back to npm; `-p` overrides it.
+
+```bash
+cd my-existing-app
+
+devboiler add tailwind              # print the plan, then confirm (default: No)
+devboiler add zustand --yes         # apply without asking
+devboiler add react-router --dry-run  # print the plan and exit; writes nothing
+```
+
+What it does:
+
+1. Detects the project and the package manager, and stops with a clear message outside a Vite + React project.
+2. Says so and exits 0 when the feature is already present.
+3. Prints the packages to install, the files it will create, and a colored unified diff for every file it will modify.
+4. Asks `Apply these changes? (y/N)` unless `--yes` is passed. `--dry-run` stops after the preview.
+5. Applies inside a transaction: if anything fails (including the install), every modified file is restored and every file the run created is deleted. Ctrl+C does the same and exits with code 130.
+
+Git safety: in a git repository with uncommitted changes it warns and asks first (default No); `--force` or `--yes` skips that question. Outside a git repository it warns once that the changes cannot be undone with git.
+
+Available features:
+
+| Feature | What it adds |
+|---------|--------------|
+| `tailwind` | `tailwindcss` + `@tailwindcss/vite` as devDependencies, the plugin in `vite.config.ts`, and `@import "tailwindcss";` at the top of the stylesheet imported by `src/main.tsx` |
+| `zustand` | `zustand` as a dependency and `src/store/counterStore.ts` (only when the file does not exist) |
+| `react-router` | `react-router-dom` as a dependency and `src/router.tsx` with a small `createBrowserRouter` example. `App.tsx` and `main.tsx` are not modified; the two imports needed to mount the router are printed |
+| `eslint-prettier` | `prettier` + `eslint-config-prettier` as devDependencies, `.prettierrc` when no Prettier config exists, the `format` script, and `eslint-config-prettier` layered on top of an existing flat `eslint.config.js/mjs/ts` (an unreadable config is left untouched and instructions are printed) |
+
+If `vite.config.ts` does not use the expected `plugins: [...]` shape, the CLI does not guess: it skips that edit and prints the exact lines to add.
+
+| Flag | Description |
+|------|-------------|
+| `--yes`, `-y` | Apply without asking (also skips the uncommitted-changes question) |
+| `--dry-run` | Print the preview and exit 0 without writing or installing anything |
+| `-p, --package-manager <npm \| pnpm \| yarn>` | Override the lockfile-based detection |
+| `--skip-install` | Record the latest package versions in `package.json` instead of installing them |
+| `--force` | Skip the uncommitted-changes confirmation |
+
 ---
 
 ## ✅ Requirements

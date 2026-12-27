@@ -4,7 +4,7 @@
 
 DevBoiler is a zero-bloat project scaffolding CLI for React + Vite + TypeScript. It bootstraps projects via the official `create-vite` tooling and then applies progressive enhancement features on top of a de-bloated base.
 
-> This document reflects the code as of v1.0.4.
+> This document reflects the code as of v1.1.0.
 
 ## Core Philosophy
 
@@ -29,16 +29,31 @@ devboiler-cli/
 │   ├── commands/
 │   │   ├── index.ts              # Barrel export
 │   │   ├── create.ts             # `create` command orchestration
+│   │   ├── add.ts                # `add` command wiring (flags, exit codes, Ctrl+C)
 │   │   └── doctor.ts             # `doctor` environment diagnostics
 │   ├── docs/
 │   │   └── MANIFEST.md           # Internal architecture manifest
+│   ├── features/
+│   │   ├── index.ts              # Registry + barrel export
+│   │   ├── types.ts              # FeaturePlan / FeatureDefinition / ProjectContext
+│   │   ├── project.ts            # Project, lockfile, stylesheet, and git detection
+│   │   ├── tailwind.ts           # Tailwind CSS plan
+│   │   ├── zustand.ts            # Zustand plan
+│   │   ├── react-router.ts       # React Router plan
+│   │   ├── eslint-prettier.ts    # ESLint + Prettier plan
+│   │   ├── diff.ts               # Unified diff renderer
+│   │   ├── apply.ts              # FileTransaction + applyPlan (rollback)
+│   │   ├── runAdd.ts             # Testable add orchestration
+│   │   └── features.test.ts      # Offline feature tests
 │   ├── schemas/
 │   │   └── index.ts              # Zod validation schemas
 │   ├── services/
 │   │   ├── index.ts              # Barrel export
 │   │   ├── ViteService.ts        # Scaffolds via create-vite
 │   │   ├── FeatureService.ts     # Cleanup + feature injection
-│   │   └── PackageManagerService.ts # Package installation
+│   │   ├── PackageManagerService.ts # Package installation
+│   │   ├── snippets.ts           # Shared generators (create + add)
+│   │   └── dependencyRecorder.ts # --skip-install version recording
 │   ├── types/
 │   │   └── index.ts              # TypeScript type definitions
 │   └── utils/
@@ -61,9 +76,38 @@ devboiler-cli/
 
 Sets up Commander.js with:
 - Program name `devboiler`, version read from `package.json`
-- The `create` and `doctor` commands
+- The `create`, `add`, and `doctor` commands
 - Help text with usage examples
 - Auto-displays help when no arguments are provided
+
+## Add Command (`src/commands/add.ts`)
+
+### Command Options
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `[feature]` | `tailwind`, `zustand`, `react-router`, or `eslint-prettier` | Listed with exit code 1 when missing/unknown |
+| `--yes`, `-y` | Apply without confirmation and skip the uncommitted-changes question | `false` |
+| `--dry-run` | Print the preview, then exit 0 without writing or installing | `false` |
+| `-p, --package-manager <manager>` | npm, pnpm, or yarn | Detected from the lockfile, npm fallback |
+| `--skip-install` | Record the latest package versions in package.json instead of installing | `false` |
+| `--force` | Skip the uncommitted-changes confirmation | `false` |
+
+The command itself stays thin: argument parsing, `packageManagerSchema` validation, the `FileTransaction` wiring for interrupts, and exit codes. The workflow lives in `runAdd()`:
+
+1. **Project gate** — readable `package.json` listing `react` and `vite`; otherwise exit 1 with "Run this inside a Vite + React project".
+2. **Git safety** — a repo with uncommitted changes warns and asks (default No) unless `--force`/`--yes`; a non-git folder warns once.
+3. **Presence** — `feature.detect()` returns a concrete reason; a present feature exits 0 without changes.
+4. **Plan** — `feature.plan()` returns packages, files to create, files to modify (before/after), and notes. Nothing is written.
+5. **Preview** — packages grouped by section, files to create, a colored unified diff per modified file, then manual notes. `--dry-run` stops here.
+6. **Apply** — `applyPlan()` snapshots the planned files plus `package.json` and lockfiles, creates files, verifies the `before` content of modifies, then installs runtime packages, then dev packages (or records versions with `--skip-install`). Any failure restores the snapshots and re-throws; the command exits 1 with a clear message. SIGINT/SIGTERM roll back the same way and exit 130.
+
+Feature rules are deliberately conservative:
+
+- `tailwind` — devDependencies `tailwindcss` + `@tailwindcss/vite`; patches the `plugins: [...]` array and prepends `@import "tailwindcss";` to the stylesheet imported by `src/main.tsx`. An unrecognized Vite config is skipped with exact manual lines; when no stylesheet is imported, `src/index.css` is created and the missing import is printed.
+- `zustand` — `zustand` dependency plus `src/store/counterStore.ts` only when missing.
+- `react-router` — `react-router-dom` dependency plus `src/router.tsx` (a small `createBrowserRouter` example). `App.tsx`/`main.tsx` are never modified; the two wiring imports are printed.
+- `eslint-prettier` — devDependencies `prettier` + `eslint-config-prettier`; `.prettierrc` when no Prettier config exists; the `format` script; a flat config is preserved as `eslint.config.base.<ext>` and re-exported with `eslint-config-prettier`. A config without `export default` (or with an existing base file) is left untouched with instructions.
 
 ## Create Command (`src/commands/create.ts`)
 
@@ -219,12 +263,28 @@ npm pack              # Build the installable tarball
 
 ```bash
 npm pack                                # produces devboiler-<version>.tgz
-npm install -g ./devboiler-1.0.4.tgz    # simulate a registry install
+npm install -g ./devboiler-1.1.0.tgz    # simulate a registry install
 devboiler create test-app --add-tailwind --add-zustand --add-react-router --add-eslint-prettier
 devboiler create test-app --yes         # fully headless, zero features
 devboiler doctor
 npm uninstall -g devboiler               # cleanup
 ```
+
+Testing `add` against a real project:
+
+```bash
+devboiler create demo --yes
+cd demo
+devboiler add tailwind --dry-run   # preview only; git status / files stay clean
+devboiler add tailwind --yes
+devboiler add zustand --yes
+npm run build
+```
+
+`npm run test:e2e` performs both flows against the packed tarball in a temp
+directory: the full-feature scaffold, then `create base --yes` followed by
+`add tailwind --yes` and `add zustand --yes` (with a dry-run byte comparison
+first), and builds + lints both projects.
 
 ## Dependencies
 
@@ -249,15 +309,16 @@ The published package contains `dist`, `bin`, `assets`, `README.md`, `LICENSE`, 
 
 ## Known Limitations
 
-- No automated tests yet (a Vitest setup is the recommended next step).
-- `--skip-install` requires network access: feature package versions are resolved through `npm view`, so an offline run exits with a clear error and rolls back the partially created project.
+- `--skip-install` requires network access: feature package versions are resolved through `npm view`, so an offline run exits with a clear error and rolls back the partially created project (or the files the `add` run touched).
+- `devboiler add` only understands the canonical `plugins: [...]` shape in `vite.config.ts`. Other shapes are skipped with manual instructions rather than guessed at.
+- The `add` rollback restores files, `package.json`, and lockfiles, but not `node_modules`; after a failed install, re-run the package manager.
 - Ctrl+C cleanup kills the process tree of every tracked child; on Windows this relies on `taskkill /T /F`, and the directory removal retries briefly to work around file locks held just after processes are terminated.
 
 ## Future Extensibility
 
 The service-based architecture enables:
 
-- **New features** — add an entry to `FeatureService.getFeatureConfigs()` plus an `addX()` method, and a matching `--add-x` flag in `create.ts`.
+- **New features** — add an entry to `FeatureService.getFeatureConfigs()` plus an `addX()` method, and a matching `--add-x` flag in `create.ts`; for `devboiler add`, add a `FeatureDefinition` to `src/features/` (`detect()` + `plan()`) and register it in `src/features/index.ts`.
 - **New stacks** — a new service class alongside `ViteService` (the CLI would grow a stack selector flag).
 - **Plugin / config system** — a `.devboilerrc` config file and/or lifecycle hooks (`beforeCreate` / `afterCreate`).
 - **Template files** — the string snippets in `FeatureService` could be moved to static template files, trading the current zero-artifact approach for easier diffing and review.

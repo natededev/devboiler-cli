@@ -2,15 +2,15 @@
 /**
  * End-to-end smoke test for the devboiler CLI (`npm run test:e2e`).
  *
- * Proves the shipped package works end to end:
- *   1. builds the CLI from the current sources (tsc)
- *   2. packs the package into a tarball (npm pack --json)
- *   3. installs the tarball into a throwaway prefix in the OS temp dir
- *   4. scaffolds a project headlessly with every feature enabled:
- *      devboiler create e2e-app --yes --add-tailwind --add-zustand
- *        --add-react-router --add-eslint-prettier
- *   5. verifies the generated app's files and package.json sections
- *   6. runs `npm run build` and `npm run lint` inside the generated app
+ * Proves the shipped package works end to end in two scenarios:
+ *   1. full scaffold — builds the CLI, packs it, installs the tarball into a
+ *      throwaway prefix, scaffolds a project headlessly with every feature
+ *      enabled (devboiler create e2e-app --yes --add-*), verifies the files,
+ *      then runs `npm run build` and `npm run lint`.
+ *   2. add to an existing project — scaffolds `base` with `create base --yes`,
+ *      checks that `add tailwind --dry-run` writes nothing, then runs
+ *      `add tailwind --yes` and `add zustand --yes`, verifies the files, and
+ *      builds + lints the project again.
  *
  * Any non-zero exit code fails the run. Needs network access (npm registry).
  * Kept separate from `npm test` because it is slow and hits the network.
@@ -29,6 +29,7 @@ const PROJECT_ROOT = path.resolve(
 );
 const USE_SHELL = process.platform === 'win32';
 const APP_NAME = 'e2e-app';
+const ADD_APP_NAME = 'base';
 const CREATE_ARGS = [
   'create',
   APP_NAME,
@@ -154,6 +155,74 @@ function verifyGeneratedApp(generatedDir) {
   console.log('[e2e] generated app content checks passed');
 }
 
+/** Verify the "add to an existing project" scenario. */
+function verifyAddScenario(projectDir) {
+  const packageJsonPath = path.join(projectDir, 'package.json');
+  const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
+
+  if (!('zustand' in (packageJson.dependencies ?? {}))) {
+    throw new Error('add scenario is missing runtime dependency "zustand"');
+  }
+  for (const dependency of ['tailwindcss', '@tailwindcss/vite']) {
+    if (!(dependency in (packageJson.devDependencies ?? {}))) {
+      throw new Error(
+        `add scenario is missing dev dependency "${dependency}"`
+      );
+    }
+  }
+
+  const viteConfig = fs.readFileSync(
+    path.join(projectDir, 'vite.config.ts'),
+    'utf8'
+  );
+  if (!viteConfig.includes('@tailwindcss/vite')) {
+    throw new Error('add scenario did not register the Tailwind Vite plugin');
+  }
+  if (!viteConfig.includes('tailwindcss()')) {
+    throw new Error('add scenario did not call tailwindcss() in plugins');
+  }
+
+  const indexCss = fs.readFileSync(
+    path.join(projectDir, 'src', 'index.css'),
+    'utf8'
+  );
+  if (!indexCss.includes('@import "tailwindcss";')) {
+    throw new Error('add scenario did not add the Tailwind CSS import');
+  }
+
+  if (!fs.existsSync(path.join(projectDir, 'src/store/counterStore.ts'))) {
+    throw new Error('add scenario is missing src/store/counterStore.ts');
+  }
+
+  console.log('[e2e] add scenario content checks passed');
+}
+
+/** Prove `add tailwind --dry-run` leaves the project byte-identical. */
+function verifyDryRunWritesNothing(cliBin, projectDir) {
+  const tracked = ['package.json', 'vite.config.ts', 'src/index.css'];
+  const before = new Map(
+    tracked.map((relativePath) => [
+      relativePath,
+      fs.readFileSync(path.join(projectDir, relativePath)),
+    ])
+  );
+
+  run('node', [cliBin, 'add', 'tailwind', '--dry-run'], projectDir);
+
+  for (const relativePath of tracked) {
+    const after = fs.readFileSync(path.join(projectDir, relativePath));
+    if (!after.equals(before.get(relativePath))) {
+      throw new Error(
+        `add --dry-run modified "${relativePath}" — it must write nothing`
+      );
+    }
+  }
+  if (fs.existsSync(path.join(projectDir, 'src/store/counterStore.ts'))) {
+    throw new Error('add --dry-run created files — it must write nothing');
+  }
+  console.log('[e2e] add --dry-run wrote nothing');
+}
+
 function main() {
   console.log('[e2e] DevBoiler end-to-end smoke test');
   let tempRoot = '';
@@ -182,10 +251,9 @@ function main() {
     run('npm', ['init', '-y'], installDir);
     run('npm', ['install', `./${tarballName}`, '--no-audit', '--no-fund'], installDir);
 
-    // 5. Scaffold with every feature enabled using the installed CLI
+    // 5. Scenario 1: scaffold with every feature enabled
     const cliBin = path.join(
-      '..',
-      'install',
+      installDir,
       'node_modules',
       'devboiler',
       'bin',
@@ -193,13 +261,29 @@ function main() {
     );
     run('node', [cliBin, ...CREATE_ARGS], workspaceDir);
 
-    // 6. The generated app must be complete, buildable and lintable
     const generatedDir = path.join(workspaceDir, APP_NAME);
     verifyGeneratedApp(generatedDir);
     run('npm', ['run', 'build'], generatedDir);
     run('npm', ['run', 'lint'], generatedDir);
+    console.log('[e2e] scenario 1 (full scaffold) passed');
 
-    console.log('\n[e2e] PASS: install + scaffold + build + lint all succeeded.');
+    // 6. Scenario 2: add features to an existing plain project
+    run('node', [cliBin, 'create', ADD_APP_NAME, '--yes'], workspaceDir);
+    const addProjectDir = path.join(workspaceDir, ADD_APP_NAME);
+
+    verifyDryRunWritesNothing(cliBin, addProjectDir);
+
+    run('node', [cliBin, 'add', 'tailwind', '--yes'], addProjectDir);
+    run('node', [cliBin, 'add', 'zustand', '--yes'], addProjectDir);
+
+    verifyAddScenario(addProjectDir);
+    run('npm', ['run', 'build'], addProjectDir);
+    run('npm', ['run', 'lint'], addProjectDir);
+    console.log('[e2e] scenario 2 (add to existing project) passed');
+
+    console.log(
+      '\n[e2e] PASS: install + scaffold + add + build + lint all succeeded.'
+    );
   } catch (error) {
     console.error(
       `\n[e2e] FAIL: ${error instanceof Error ? error.message : String(error)}`
