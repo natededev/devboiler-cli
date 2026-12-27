@@ -495,6 +495,8 @@ export function createCommand(program: Command): void {
         );
         await featureService.cleanupBaseTemplate();
         await featureService.configurePathAliases();
+        await featureService.enableStrictMode();
+        await featureService.pinNodeCompatibleTooling();
         logger.success('Configured');
 
         // Step 3: Add requested features

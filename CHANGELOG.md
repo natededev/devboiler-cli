@@ -9,17 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Node.js requirement raised to `>= 22.12.0`.** Node 18 and 20 are end-of-life, and `create-vite` no longer runs on Node 18. `engines.node` is now `>=22.12.0`, `@types/node` tracks `^22`, `devboiler doctor` checks the full 22.12.0 baseline instead of a major version, and the CLI refuses to start on older releases: it prints `DevBoiler requires Node.js >= 22.12.0. You are running <version>. Upgrade from https://nodejs.org/en/download` and exits with code 1.
-- `create-vite` is pinned to `9.4.2` (the newest major release line that passes the unit and E2E suites) instead of resolving `@latest` on every run. Set `DEVBOILER_CREATE_VITE` to any version or dist-tag to test another release, e.g. `DEVBOILER_CREATE_VITE=latest devboiler create my-app`.
+- `create-vite` is pinned to `8.3.0` (the newest major release line that installs cleanly on the supported Node floor) instead of resolving `@latest` on every run. Set `DEVBOILER_CREATE_VITE` to any version or dist-tag to test another release, e.g. `DEVBOILER_CREATE_VITE=latest devboiler create my-app`.
+- Generated projects pin `typescript-eslint` to `8.55.0`. create-vite's template uses a caret range, and 8.56+ pulls `eslint-visitor-keys@5`, which requires Node `^20.19.0 || ^22.13.0 || >=24` and makes `yarn add` fail outright on Node 22.12.0. The pin keeps npm, pnpm, and Yarn 1 installs free of engine warnings/errors on every supported Node version.
+- Generated projects now always enable TypeScript strict mode during `create` (the template already does; devboiler enforces it textually without touching comments). `add` never changes an existing project's tsconfig.
+- `create` prints the exact scaffolder version (`Scaffolding with create-vite@<version>`) so the pin is visible for every package manager.
 - Yarn scaffolding now works and stays pinned: `yarn dlx create-vite@<version>` on Yarn 2+, and an `npx` fallback on Yarn 1, whose versioned `yarn create <pkg>@<version>` shim cannot execute. Dependencies are still installed with the selected package manager.
 - CI now runs on Node 22.12.0, 22, and 24 (Linux) plus Node 22 on Windows and macOS. The weekly E2E workflow runs two jobs, one against the pinned `create-vite` and one against `latest`.
 
 ### Fixed
 - `devboiler add ai-rules` (and the automatic `AGENTS.md` refresh after later `add` runs) never destroys user-written text. Hand-written files without markers still get the managed block appended; files with a valid block only have the block replaced; and files with broken markers — a lone begin or end marker, duplicated blocks, or reversed order — are now skipped byte-identically with a warning instead of being appended to or partially rewritten. `--yes` and `--force` do not bypass this.
+- `devboiler add ai-rules` now exits non-zero with a clear message when nothing was written because every target had broken devboiler markers. When at least one file is written and others are skipped, it still exits 0 and prints the warnings for the skipped files.
 - Managed blocks now use the file's line endings, so CRLF files stay CRLF instead of gaining a mixed-ending block.
 - The dry-run preview and the written file always match: both come from the same computed content, including the line-ending choice.
+- The E2E smoke test now asserts the generated project's effective TypeScript config has `strict: true` and that an implicit-any file fails to compile.
+- The `add react-router` example now renders route elements inline instead of defining local components, so create-vite 8's default ESLint template (which enables `react-refresh/only-export-components`) passes `npm run lint`.
 
 ### Added
-- Regression tests for the Node.js baseline, the create-vite command for npm/pnpm/yarn (classic and berry), the `DEVBOILER_CREATE_VITE` override, and AI-rules safety: hand-written `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, and `.clinerules/devboiler.md`; valid blocks in every target; broken and duplicated markers; CRLF; `--force`; preview-equals-write; and the auto-refresh path. 119 unit tests total.
+- Regression tests for the Node.js baseline, the create-vite command for npm/pnpm/yarn (classic and berry), the `DEVBOILER_CREATE_VITE` override, the generated `typescript-eslint` pin, strict-mode enforcement, and AI-rules safety: hand-written `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, and `.clinerules/devboiler.md`; valid blocks in every target; broken and duplicated markers; partial and full skips (exit codes); dry-run with broken markers; CRLF; `--force`; preview-equals-write; and the auto-refresh path. 130 unit tests total.
 - `DEVBOILER_CREATE_VITE` is documented in the README and CONTRIBUTING guide.
 
 ## [1.2.0] - 2026-12-27

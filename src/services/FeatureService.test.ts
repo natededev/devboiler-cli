@@ -533,6 +533,177 @@ describe('FeatureService', () => {
       expect(tsconfig).not.toContain('"paths"');
     });
   });
+
+  describe('TypeScript strict mode (enableStrictMode)', () => {
+    it('adds strict to tsconfig.app.json without removing comments', async () => {
+      const projectPath = path.join(tempDir, 'fixture-app');
+      const withoutStrict = `{
+  // Compiler options for src/
+  "compilerOptions": {
+    "target": "ES2022",
+    "noEmit": true
+  },
+  "include": ["src"]
+}
+`;
+      await writeFixture(projectPath, {
+        'tsconfig.app.json': withoutStrict,
+      });
+
+      await createService(projectPath).enableStrictMode();
+
+      const tsconfig = await fs.readFile(
+        path.join(projectPath, 'tsconfig.app.json'),
+        'utf-8'
+      );
+      expect(tsconfig).toContain('"strict": true,');
+      expect(tsconfig).toContain('// Compiler options for src/');
+      expect(tsconfig.indexOf('"strict": true')).toBeGreaterThan(
+        tsconfig.indexOf('"compilerOptions": {')
+      );
+    });
+
+    it('turns an explicit strict: false into true', async () => {
+      const projectPath = path.join(tempDir, 'fixture-app');
+      await writeFixture(projectPath, {
+        'tsconfig.app.json': TSCONFIG_APP.replace(
+          '"strict": true',
+          '"strict": false'
+        ),
+      });
+
+      await createService(projectPath).enableStrictMode();
+
+      const tsconfig = await fs.readFile(
+        path.join(projectPath, 'tsconfig.app.json'),
+        'utf-8'
+      );
+      expect(tsconfig).toContain('"strict": true');
+      expect(tsconfig).not.toContain('"strict": false');
+    });
+
+    it('is a no-op when strict is already enabled', async () => {
+      const projectPath = path.join(tempDir, 'fixture-app');
+      await writeFixture(projectPath, { 'tsconfig.app.json': TSCONFIG_APP });
+
+      await createService(projectPath).enableStrictMode();
+
+      await expect(
+        fs.readFile(path.join(projectPath, 'tsconfig.app.json'), 'utf-8')
+      ).resolves.toBe(TSCONFIG_APP);
+    });
+
+    it('falls back to the root tsconfig.json for older templates', async () => {
+      const projectPath = path.join(tempDir, 'fixture-app');
+      const withoutStrict = TSCONFIG_ROOT.replace(
+        '"strict": true,',
+        ''
+      );
+      await writeFixture(projectPath, { 'tsconfig.json': withoutStrict });
+
+      await createService(projectPath).enableStrictMode();
+
+      const tsconfig = await fs.readFile(
+        path.join(projectPath, 'tsconfig.json'),
+        'utf-8'
+      );
+      expect(tsconfig).toContain('"strict": true,');
+    });
+
+    it('warns and leaves the file untouched when compilerOptions is missing', async () => {
+      const projectPath = path.join(tempDir, 'fixture-app');
+      const withoutOptions = '{\n  "include": ["src"]\n}\n';
+      await writeFixture(projectPath, { 'tsconfig.app.json': withoutOptions });
+
+      await createService(projectPath).enableStrictMode();
+
+      await expect(
+        fs.readFile(path.join(projectPath, 'tsconfig.app.json'), 'utf-8')
+      ).resolves.toBe(withoutOptions);
+    });
+  });
+
+  describe('Node-compatible tooling pin (pinNodeCompatibleTooling)', () => {
+    it('pins the template typescript-eslint range to 8.55.0', async () => {
+      const projectPath = path.join(tempDir, 'fixture-app');
+      await writeFixture(projectPath, {
+        'package.json': `${JSON.stringify(
+          {
+            name: 'fixture-app',
+            devDependencies: {
+              eslint: '^9.39.1',
+              'typescript-eslint': '^8.48.0',
+            },
+          },
+          null,
+          2
+        )}\n`,
+      });
+
+      await createService(projectPath).pinNodeCompatibleTooling();
+
+      const packageJson = await readPackageJson(projectPath);
+      expect(packageJson.devDependencies?.['typescript-eslint']).toBe('8.55.0');
+      expect(packageJson.devDependencies?.eslint).toBe('^9.39.1');
+    });
+
+    it('leaves a different major alone', async () => {
+      const projectPath = path.join(tempDir, 'fixture-app');
+      const packageJson = `${JSON.stringify(
+        {
+          name: 'fixture-app',
+          devDependencies: { 'typescript-eslint': '^9.1.0' },
+        },
+        null,
+        2
+      )}\n`;
+      await writeFixture(projectPath, { 'package.json': packageJson });
+
+      await createService(projectPath).pinNodeCompatibleTooling();
+
+      await expect(
+        fs.readFile(path.join(projectPath, 'package.json'), 'utf-8')
+      ).resolves.toBe(packageJson);
+    });
+
+    it('leaves ESLint 10 templates alone', async () => {
+      const projectPath = path.join(tempDir, 'fixture-app');
+      const packageJson = `${JSON.stringify(
+        {
+          name: 'fixture-app',
+          devDependencies: {
+            eslint: '^10.17.0',
+            'typescript-eslint': '^8.76.0',
+          },
+        },
+        null,
+        2
+      )}\n`;
+      await writeFixture(projectPath, { 'package.json': packageJson });
+
+      await createService(projectPath).pinNodeCompatibleTooling();
+
+      await expect(
+        fs.readFile(path.join(projectPath, 'package.json'), 'utf-8')
+      ).resolves.toBe(packageJson);
+    });
+
+    it('does nothing when typescript-eslint is absent', async () => {
+      const projectPath = path.join(tempDir, 'fixture-app');
+      const packageJson = `${JSON.stringify(
+        { name: 'fixture-app', devDependencies: {} },
+        null,
+        2
+      )}\n`;
+      await writeFixture(projectPath, { 'package.json': packageJson });
+
+      await createService(projectPath).pinNodeCompatibleTooling();
+
+      await expect(
+        fs.readFile(path.join(projectPath, 'package.json'), 'utf-8')
+      ).resolves.toBe(packageJson);
+    });
+  });
 });
 
 

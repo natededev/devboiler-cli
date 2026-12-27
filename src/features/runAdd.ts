@@ -27,6 +27,7 @@ export type AddStatus =
   | 'applied'
   | 'dry-run'
   | 'already-present'
+  | 'skipped'
   | 'aborted'
   | 'invalid-project'
   | 'unknown-feature';
@@ -298,21 +299,38 @@ export async function runAdd(options: RunAddOptions): Promise<RunAddResult> {
     output(line);
   }
 
-  // Nothing to create, modify, or install: every candidate file was skipped
-  // (e.g. broken devboiler markers). The warnings above explain why; do not
-  // report a successful write.
+  // A dry run only previews, even when every target would be skipped, so it
+  // stays a successful command.
+  if (options.dryRun) {
+    output(chalk.cyan('Dry run — nothing was written and nothing was installed.'));
+    return { status: 'dry-run', exitCode: 0, plan };
+  }
+
+  // Nothing to create, modify, or install: a real run that skipped every
+  // target because of broken devboiler markers is a failure the caller must see.
   if (plan.creates.length + plan.modifies.length + plan.packages.length === 0) {
+    const skipped = plan.skipped ?? [];
+    if (skipped.length > 0) {
+      const paths = skipped.map((entry) => entry.path).join(', ');
+      output(
+        chalk.red(
+          `Nothing was written: ${paths} skipped because its devboiler markers are broken.`
+        )
+      );
+      output(
+        chalk.dim(
+          'Fix or remove the broken markers, then run this command again. No user text was changed.'
+        )
+      );
+      return { status: 'skipped', exitCode: 1, plan };
+    }
+
     output(
       chalk.yellow(
         'Nothing was written — the devboiler-managed files were left untouched.'
       )
     );
     return { status: 'already-present', exitCode: 0, plan };
-  }
-
-  if (options.dryRun) {
-    output(chalk.cyan('Dry run — nothing was written and nothing was installed.'));
-    return { status: 'dry-run', exitCode: 0, plan };
   }
 
   if (!options.yes) {

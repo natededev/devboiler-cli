@@ -76,6 +76,11 @@ export interface FeaturePlan {
   modifies: PlannedFileModify[];
   /** Manual steps the CLI cannot perform safely (printed after the preview). */
   notes: string[];
+  /**
+   * Files the plan could not touch because their devboiler markers are broken.
+   * `add` refuses to guess about these files and reports them instead.
+   */
+  skipped?: Array<{ path: string; reason: string }>;
 }
 
 /**

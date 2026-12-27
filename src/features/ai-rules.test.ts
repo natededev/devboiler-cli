@@ -1129,9 +1129,69 @@ describe('add ai-rules never rewrites user-written text', () => {
       expect(result.plan?.notes.join('\n')).toContain('Warning: AGENTS.md');
       expect(output.join('\n')).toContain('markers are broken');
       expect(output.join('\n')).toContain('Nothing was written');
-      expect(result.status).toBe('already-present');
+      expect(result.status).toBe('skipped');
+      expect(result.exitCode).toBe(1);
     }
   );
+
+  it('keeps dry-run successful even when every target would be skipped', async () => {
+    const projectPath = path.join(tempDir, 'broken-dry-run');
+    await scaffoldSimpleProject(projectPath);
+    const broken = `# Mine\n\n${MANAGED_BEGIN}\nstale\n`;
+    await fs.writeFile(path.join(projectPath, AGENTS_PATH), broken);
+
+    const output: string[] = [];
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['cursor'],
+      dryRun: true,
+      yes: true,
+      force: true,
+      output: (line) => output.push(line),
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    expect(result.status).toBe('dry-run');
+    expect(result.exitCode).toBe(0);
+    expect(output.join('\n')).toContain('Dry run');
+    expect(output.join('\n')).toContain('markers are broken');
+    await expect(
+      fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8')
+    ).resolves.toBe(broken);
+  });
+
+  it('writes the other tool files and keeps exit 0 when only AGENTS.md is skipped', async () => {
+    const projectPath = path.join(tempDir, 'partial-skip');
+    await scaffoldSimpleProject(projectPath);
+    const broken = `# Mine\n\n${MANAGED_BEGIN}\nstale\n`;
+    await fs.writeFile(path.join(projectPath, AGENTS_PATH), broken);
+
+    const output: string[] = [];
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['claude'],
+      yes: true,
+      force: true,
+      output: (line) => output.push(line),
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    expect(result.status).toBe('applied');
+    expect(result.exitCode).toBe(0);
+    expect(result.plan?.skipped).toEqual([
+      { path: AGENTS_PATH, reason: expect.stringContaining('begin marker') },
+    ]);
+    expect(output.join('\n')).toContain('Warning: AGENTS.md');
+    expect(output.join('\n')).toContain('CLAUDE.md');
+    await expect(
+      fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8')
+    ).resolves.toBe(broken);
+    await expect(
+      fs.pathExists(path.join(projectPath, 'CLAUDE.md'))
+    ).resolves.toBe(true);
+  });
 
   it('still writes the other tool files when AGENTS.md is broken', async () => {
     const projectPath = path.join(tempDir, 'broken-agents');
@@ -1178,6 +1238,9 @@ describe('add ai-rules never rewrites user-written text', () => {
     await expect(
       fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8')
     ).resolves.toBe(broken);
+    expect(result.plan?.skipped?.map((entry) => entry.path)).toEqual([
+      AGENTS_PATH,
+    ]);
     expect(result.plan?.notes.join('\n')).toContain('was not refreshed');
     expect(output.join('\n')).toContain('markers are broken');
   });

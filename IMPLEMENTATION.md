@@ -149,8 +149,10 @@ Step 1: Scaffolding React + Vite + TypeScript project
   → ViteService.scaffold(name, { eslint: addEslintPrettier })
 
 Step 2: Configuring project
-  → FeatureService.cleanupBaseTemplate()    (purge demo content + rebrand)
-  → FeatureService.configurePathAliases()   (@/ import alias)
+  → FeatureService.cleanupBaseTemplate()        (purge demo content + rebrand)
+  → FeatureService.configurePathAliases()       (@/ import alias)
+  → FeatureService.enableStrictMode()           (TypeScript strict mode)
+  → FeatureService.pinNodeCompatibleTooling()   (typescript-eslint 8.55.0)
 
 Step 3: Adding features (printed only when at least one feature is enabled)
   → FeatureService.addTailwind()                (if --add-tailwind)
@@ -175,7 +177,7 @@ If any step throws (a spawned command exits non-zero or a file operation fails),
 
 ## ViteService (`src/services/ViteService.ts`)
 
-Scaffolds the base project by spawning a pinned `create-vite` release directly, bypassing the `npm create` wrapper (whose install/dev-server prompts can hang the CLI). `PINNED_CREATE_VITE_VERSION` is the newest release line that passes the unit and E2E suites; `DEVBOILER_CREATE_VITE` overrides it (any version or dist-tag) for testing.
+Scaffolds the base project by spawning a pinned `create-vite` release directly, bypassing the `npm create` wrapper (whose install/dev-server prompts can hang the CLI). `PINNED_CREATE_VITE_VERSION` is the newest release line whose generated project installs cleanly with npm, pnpm, and Yarn 1 on the supported Node floor (create-vite 9 pulls ESLint 10 and `hashery`, which require Node >= 22.13/22.18); `DEVBOILER_CREATE_VITE` overrides it (any version or dist-tag) for testing. Every scaffold logs the exact selector (`Scaffolding with create-vite@<version>`).
 
 | Package manager | Command |
 |-----------------|---------|
@@ -203,6 +205,14 @@ The core service for everything that happens after scaffolding. Snippet generati
 ### `configurePathAliases()`
 - Patches the `"@/*"` path mapping into `tsconfig.app.json` (falling back to the root `tsconfig.json` for older templates) via a raw-text replace, since tsconfig files may contain comments.
 - Adds `resolve.alias` (`'@' → ./src`) into `vite.config.ts` using `fileURLToPath(new URL(...))`, because Vite configs run in ESM mode where `__dirname` doesn't exist. Skipped when `resolve:` is already configured.
+
+### `enableStrictMode()`
+- Ensures `"strict": true` in `tsconfig.app.json` (falling back to the root `tsconfig.json`) during `create`, patching the raw text so comments and formatting survive. An explicit `"strict": false` is flipped to true; a missing key is inserted right after `compilerOptions: {`.
+- Only `create` calls this. `devboiler add` never rewrites an existing project's tsconfig.
+
+### `pinNodeCompatibleTooling()`
+- create-vite's template lists `typescript-eslint` with a caret range. 8.56+ depends on `@typescript-eslint/visitor-keys` 8.56+, which pulls `eslint-visitor-keys@5`; that package requires Node `^20.19.0 || ^22.13.0 || >=24` and Yarn 1 fails the install outright on Node 22.12.0.
+- During `create`, the generated `package.json` pins `typescript-eslint` to `8.55.0` (the last compatible 8.x minor). Any other major is left untouched.
 
 ### `addTailwind()` — Tailwind CSS v4
 - Installs `tailwindcss` + `@tailwindcss/vite` into `devDependencies` (the native Vite plugin — no PostCSS pipeline, no `tailwind.config.js`, no `postcss.config.js`).
@@ -234,6 +244,7 @@ The shared generator for `devboiler add ai-rules` and `devboiler create --ai`.
 - **Facts from the project:** package.json (React/Vite majors, TypeScript, Tailwind v4 and the Vite plugin, Zustand, React Router, Prettier/ESLint), tsconfig (`strict`, `@/*` paths), `vite.config.ts`, and existence checks for known folders/files. Commands list only the `dev`/`build`/`lint`/`format`/`test`/`preview` scripts that actually exist, using the detected package manager. The `@/` alias example only references `src/store/counterStore.ts` when that file exists, otherwise it states that `@/` maps to `src/`. Sections and bullets are omitted when the fact is absent.
 - **Managed block:** `applyManagedBlock()` returns `create` (missing file), `update` (replace only the marked region), `append` (no markers — keep user text and add the block), `unchanged` (idempotent re-runs), or `skipped` (broken markers). Broken means anything other than exactly one begin marker followed by exactly one end marker — only one of the two, duplicated blocks, or reversed order. A skipped file is returned byte-identical, the plan carries a `Warning:` note, and `--yes`/`--force` never change that. The block is written with the file's dominant line ending, so CRLF files keep CRLF. Content outside the markers is never rewritten.
 - **Auto-refresh:** `planAgentsRefresh()` overlays the pending `FeaturePlan` (packages plus created/modified file contents) on a `ProjectSnapshot`, regenerates `AGENTS.md`, and `mergePlans()` folds it into the feature’s plan. It only runs when `AGENTS.md` already contains a valid managed block; broken markers produce a warning note instead of a rewrite.
+- **Exit codes:** `add ai-rules` exits 1 with `Nothing was written: <paths> skipped because its devboiler markers are broken` when every target file is skipped. If at least one file is written and others are skipped, it exits 0 and prints the warnings for the skipped files.
 - **Create flow:** `writeAiRulesFiles()` plans against the finished project and applies through `applyPlan()`, so a failure rolls the files back through the same transaction used by `add`.
 
 ## PackageManagerService (`src/services/PackageManagerService.ts`)

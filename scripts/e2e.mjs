@@ -327,6 +327,58 @@ function verifyAgentsRefresh(projectDir) {
   console.log('[e2e] AGENTS.md auto-refresh checks passed');
 }
 
+/** Prove generated projects keep TypeScript strict mode enabled. */
+function verifyStrictMode(projectDir) {
+  // The effective config is what tsc actually uses, not just the JSON text.
+  const showConfigOutput = capture(
+    'npx',
+    ['tsc', '-p', 'tsconfig.app.json', '--showConfig'],
+    projectDir
+  );
+  const jsonStart = showConfigOutput.indexOf('{');
+  if (jsonStart === -1) {
+    throw new Error(
+      `Could not read tsconfig.app.json --showConfig output:\n${showConfigOutput}`
+    );
+  }
+  const effectiveConfig = JSON.parse(showConfigOutput.slice(jsonStart));
+  if (effectiveConfig.compilerOptions?.strict !== true) {
+    throw new Error(
+      'Generated project does not enable TypeScript strict mode (strict !== true)'
+    );
+  }
+
+  // An implicit any must fail the build when strict is really on.
+  const probePath = path.join(projectDir, 'src', '__devboiler_strict_probe.ts');
+  fs.writeFileSync(
+    probePath,
+    'export function implicitAny(value) {\n  return value.length;\n}\n'
+  );
+  let probeStatus = 0;
+  try {
+    const result = spawnSync(
+      'npx',
+      ['tsc', '-p', 'tsconfig.app.json', '--noEmit'],
+      { cwd: projectDir, encoding: 'utf8', shell: USE_SHELL }
+    );
+    if (result.error) {
+      throw new Error(
+        `Could not run the strict-mode probe: ${result.error.message}`
+      );
+    }
+    probeStatus = result.status ?? 0;
+  } finally {
+    fs.rmSync(probePath, { force: true });
+  }
+  if (probeStatus === 0) {
+    throw new Error(
+      'Generated project compiled an implicit any — strict mode is not effective'
+    );
+  }
+
+  console.log('[e2e] strict mode checks passed');
+}
+
 function main() {
   console.log('[e2e] DevBoiler end-to-end smoke test');
   console.log(
@@ -370,6 +422,7 @@ function main() {
 
     const generatedDir = path.join(workspaceDir, APP_NAME);
     verifyGeneratedApp(generatedDir);
+    verifyStrictMode(generatedDir);
     run('npm', ['run', 'build'], generatedDir);
     run('npm', ['run', 'lint'], generatedDir);
     console.log('[e2e] scenario 1 (full scaffold) passed');

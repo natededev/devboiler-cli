@@ -24,7 +24,7 @@ import type { PackageManager } from '../types/index.js';
  * Override for testing with the DEVBOILER_CREATE_VITE environment variable
  * (any dist-tag or version, e.g. `latest`).
  */
-export const PINNED_CREATE_VITE_VERSION = '9.4.2';
+export const PINNED_CREATE_VITE_VERSION = '8.3.0';
 
 /**
  * The create-vite selector to use: DEVBOILER_CREATE_VITE when set, otherwise
@@ -187,6 +187,7 @@ export class ViteService {
       if (note) {
         logger.info(note);
       }
+      logger.info(`Scaffolding with create-vite@${resolveCreateViteVersion()}`);
 
       const child = trackChildProcess(
         spawn(cmd, args, {

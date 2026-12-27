@@ -965,9 +965,14 @@ export async function buildAiRulesPlan(
     modifies: [],
     notes: [],
   };
+  const skipped: Array<{ path: string; reason: string }> = [];
 
   for (const file of files) {
     if (file.mode === 'skipped') {
+      skipped.push({
+        path: file.path,
+        reason: file.reason ?? 'unknown marker state',
+      });
       plan.notes.push(
         `Warning: ${file.path} was left untouched because its devboiler markers are broken (${file.reason ?? 'unknown marker state'}). Fix or remove the markers, then run devboiler add ai-rules again.`
       );
@@ -995,6 +1000,9 @@ export async function buildAiRulesPlan(
   plan.notes.push(
     'Custom notes are safe outside the devboiler:begin/end markers; re-running only replaces the managed block.'
   );
+  if (skipped.length > 0) {
+    plan.skipped = skipped;
+  }
 
   return plan;
 }
@@ -1022,6 +1030,12 @@ export async function planAgentsRefresh(
       modifies: [],
       notes: [
         `Warning: ${AGENTS_PATH} was not refreshed because its devboiler markers are broken (${markers.reason ?? 'unknown marker state'}). Fix or remove the markers, then run devboiler add ai-rules.`,
+      ],
+      skipped: [
+        {
+          path: AGENTS_PATH,
+          reason: markers.reason ?? 'unknown marker state',
+        },
       ],
     };
   }
@@ -1090,11 +1104,25 @@ export function mergePlans(base: FeaturePlan, extra: FeaturePlan): FeaturePlan {
   }
 
   const notes = [...base.notes, ...extra.notes];
+  const skipped = [...(base.skipped ?? [])];
+  for (const entry of extra.skipped ?? []) {
+    if (!skipped.some((existing) => existing.path === entry.path)) {
+      skipped.push(entry);
+    }
+  }
   const label =
     extra.creates.length + extra.modifies.length > 0
       ? `${base.label} + AI rules refresh`
       : base.label;
 
-  return { ...base, label, packages, creates, modifies, notes };
+  return {
+    ...base,
+    label,
+    packages,
+    creates,
+    modifies,
+    notes,
+    ...(skipped.length > 0 ? { skipped } : {}),
+  };
 }
 

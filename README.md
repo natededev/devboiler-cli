@@ -137,7 +137,7 @@ Every run generates `AGENTS.md` — the shared instruction file — with a place
 
 - Node.js `>= 22.12.0` — Node 18 and 20 are end-of-life and no longer supported. The CLI prints an upgrade message and exits non-zero on older releases.
 - A supported package manager: npm (bundled with Node.js), pnpm, or yarn (Yarn 1 scaffolds through npx because its versioned `yarn create` cannot run a pinned release)
-- Network access — scaffolding runs a pinned `create-vite` release (set `DEVBOILER_CREATE_VITE` to test another version, e.g. `latest`) and installs packages from the npm registry
+- Network access — scaffolding runs a pinned `create-vite` release (set `DEVBOILER_CREATE_VITE` to test another version, e.g. `latest`) and installs packages from the npm registry. Generated projects also pin `typescript-eslint` to a release that installs cleanly on Node 22.12.0.
 - Optional: git — recommended for version control and reported by `devboiler doctor`
 
 ---
