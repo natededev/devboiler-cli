@@ -191,39 +191,128 @@ export function overlaySnapshot(
 }
 
 /** How a managed block relates to the file it is written into. */
-export type ManagedBlockMode = 'create' | 'update' | 'append' | 'unchanged';
+export type ManagedBlockMode =
+  | 'create'
+  | 'update'
+  | 'append'
+  | 'unchanged'
+  | 'skipped';
 
 export interface ManagedBlockResult {
   content: string;
   mode: ManagedBlockMode;
+  /** Why the file was skipped (only set when mode is 'skipped'). */
+  reason?: string;
+}
+
+/** State of the devboiler markers inside a file. */
+export interface ManagedMarkerState {
+  state: 'none' | 'valid' | 'broken';
+  reason: string | null;
+}
+
+function countOccurrences(text: string, needle: string): number {
+  let count = 0;
+  let index = text.indexOf(needle);
+  while (index !== -1) {
+    count += 1;
+    index = text.indexOf(needle, index + needle.length);
+  }
+  return count;
 }
 
 /**
- * Whether the text already carries a complete devboiler managed block.
+ * Inspect the devboiler markers in a file.
+ *
+ * A file is only safe to update when it contains exactly one begin marker
+ * followed by exactly one end marker. Anything else (only one of the two,
+ * duplicated markers, reversed order) is "broken": there is no unambiguous
+ * managed region, so the file is skipped instead of guessed at.
  */
-export function hasManagedBlock(text: string | null): boolean {
+export function inspectManagedMarkers(
+  text: string | null
+): ManagedMarkerState {
   if (text === null) {
-    return false;
+    return { state: 'none', reason: null };
   }
+  const beginCount = countOccurrences(text, MANAGED_BEGIN);
+  const endCount = countOccurrences(text, MANAGED_END);
+
+  if (beginCount === 0 && endCount === 0) {
+    return { state: 'none', reason: null };
+  }
+  if (beginCount === 0) {
+    return {
+      state: 'broken',
+      reason: 'a devboiler:end marker appears without a devboiler:begin marker',
+    };
+  }
+  if (endCount === 0) {
+    return {
+      state: 'broken',
+      reason: 'a devboiler:begin marker appears without a devboiler:end marker',
+    };
+  }
+  if (beginCount > 1 || endCount > 1) {
+    return {
+      state: 'broken',
+      reason: `found ${beginCount} devboiler:begin and ${endCount} devboiler:end markers (expected exactly one of each)`,
+    };
+  }
+
   const begin = text.indexOf(MANAGED_BEGIN);
   const end = text.indexOf(MANAGED_END);
-  return begin !== -1 && end > begin;
+  if (end < begin) {
+    return {
+      state: 'broken',
+      reason: 'the devboiler:end marker appears before the devboiler:begin marker',
+    };
+  }
+
+  return { state: 'valid', reason: null };
+}
+
+/**
+ * Whether the text already carries one complete, unambiguous devboiler block.
+ */
+export function hasManagedBlock(text: string | null): boolean {
+  return inspectManagedMarkers(text).state === 'valid';
+}
+
+/**
+ * Dominant line ending of an existing file, so a rewrite keeps the file's
+ * convention instead of mixing CRLF user text with an LF managed block.
+ */
+export function detectLineEnding(text: string): '\r\n' | '\n' {
+  const crlf = countOccurrences(text, '\r\n');
+  const lf = countOccurrences(text, '\n');
+  return crlf > 0 && crlf * 2 >= lf ? '\r\n' : '\n';
+}
+
+/** Wrap generated content in the markers, using the requested line ending. */
+function buildManagedBlock(body: string, eol: '\r\n' | '\n'): string {
+  const block = `${MANAGED_BEGIN}\n${body}\n${MANAGED_END}`;
+  return eol === '\n' ? block : block.replace(/\n/g, eol);
 }
 
 /**
  * Join user content and a managed block without touching the user's text.
  */
-function appendBlock(existing: string, block: string): string {
+function appendBlock(
+  existing: string,
+  block: string,
+  eol: '\r\n' | '\n'
+): string {
   if (existing === '') {
-    return `${block}\n`;
+    return `${block}${eol}`;
   }
-  if (existing.endsWith('\n\n')) {
-    return `${existing}${block}\n`;
+  if (existing.endsWith(`${eol}${eol}`)) {
+    return `${existing}${block}${eol}`;
   }
-  if (existing.endsWith('\n')) {
-    return `${existing}\n${block}\n`;
+  if (existing.endsWith(eol)) {
+    return `${existing}${eol}${block}${eol}`;
   }
-  return `${existing}\n\n${block}\n`;
+  return `${existing}${eol}${eol}${block}${eol}`;
 }
 
 /**
@@ -234,7 +323,11 @@ function appendBlock(existing: string, block: string): string {
  * - existing block: only the text between the markers is replaced (`update`)
  * - file without markers: the block is appended (`append`) so user content is
  *   never rewritten and no intro is added
+ * - broken/duplicated markers: the file is left byte-identical and reported as
+ *   `skipped` so the caller can warn instead of destroying user text
  * - identical result: `unchanged` (keeps re-runs from producing a diff)
+ *
+ * Text outside the markers is never modified, whatever the mode.
  */
 export function applyManagedBlock(
   existing: string | null,
@@ -242,26 +335,38 @@ export function applyManagedBlock(
   intro: string | null = null
 ): ManagedBlockResult {
   const body = inner.replace(/\r\n/g, '\n').trim();
-  const block = `${MANAGED_BEGIN}\n${body}\n${MANAGED_END}`;
 
   if (existing === null) {
     const introText = intro?.replace(/\r\n/g, '\n').trim() ?? '';
+    const block = buildManagedBlock(body, '\n');
     const content = introText
       ? `${introText}\n\n${block}\n`
       : `${block}\n`;
     return { content, mode: 'create' };
   }
 
-  const begin = existing.indexOf(MANAGED_BEGIN);
-  const end = existing.indexOf(MANAGED_END);
-  if (begin !== -1 && end > begin) {
+  const markers = inspectManagedMarkers(existing);
+  if (markers.state === 'broken') {
+    return {
+      content: existing,
+      mode: 'skipped',
+      reason: markers.reason ?? 'the devboiler markers are broken',
+    };
+  }
+
+  const eol = detectLineEnding(existing);
+  const block = buildManagedBlock(body, eol);
+
+  if (markers.state === 'valid') {
+    const begin = existing.indexOf(MANAGED_BEGIN);
+    const end = existing.indexOf(MANAGED_END);
     const before = existing.slice(0, begin);
     const after = existing.slice(end + MANAGED_END.length);
     const content = `${before}${block}${after}`;
     return { content, mode: content === existing ? 'unchanged' : 'update' };
   }
 
-  return { content: appendBlock(existing, block), mode: 'append' };
+  return { content: appendBlock(existing, block, eol), mode: 'append' };
 }
 
 /**
@@ -786,6 +891,8 @@ export interface AiRulesPlanFile {
   existing: string | null;
   content: string;
   mode: ManagedBlockMode;
+  /** Why the file is skipped (only set when mode is 'skipped'). */
+  reason: string | null;
 }
 
 /**
@@ -835,6 +942,7 @@ export async function planAiRulesFiles(
       existing,
       content: result.content,
       mode: result.mode,
+      reason: result.reason ?? null,
     });
   }
   return files;
@@ -859,6 +967,12 @@ export async function buildAiRulesPlan(
   };
 
   for (const file of files) {
+    if (file.mode === 'skipped') {
+      plan.notes.push(
+        `Warning: ${file.path} was left untouched because its devboiler markers are broken (${file.reason ?? 'unknown marker state'}). Fix or remove the markers, then run devboiler add ai-rules again.`
+      );
+      continue;
+    }
     if (file.mode === 'unchanged') {
       continue;
     }
@@ -895,7 +1009,25 @@ export async function planAgentsRefresh(
   applied: FeaturePlan
 ): Promise<FeaturePlan | null> {
   const existing = await snapshot.readFile(AGENTS_PATH);
-  if (!hasManagedBlock(existing)) {
+  const markers = inspectManagedMarkers(existing);
+
+  // Broken or duplicated markers: do not guess which text is ours. Skip the
+  // file and surface a warning in the same preview/notes as the feature.
+  if (markers.state === 'broken') {
+    return {
+      featureId: 'ai-rules',
+      label: 'AI assistant rules',
+      packages: [],
+      creates: [],
+      modifies: [],
+      notes: [
+        `Warning: ${AGENTS_PATH} was not refreshed because its devboiler markers are broken (${markers.reason ?? 'unknown marker state'}). Fix or remove the markers, then run devboiler add ai-rules.`,
+      ],
+    };
+  }
+
+  // No managed block at all: the user has not opted into generated AI rules.
+  if (markers.state !== 'valid') {
     return null;
   }
 

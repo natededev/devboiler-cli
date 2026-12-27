@@ -329,6 +329,9 @@ function verifyAgentsRefresh(projectDir) {
 
 function main() {
   console.log('[e2e] DevBoiler end-to-end smoke test');
+  console.log(
+    `[e2e] create-vite selector: ${process.env.DEVBOILER_CREATE_VITE?.trim() || '(pinned default)'}`
+  );
   let tempRoot = '';
   try {
     // 1. Build the CLI from the current sources

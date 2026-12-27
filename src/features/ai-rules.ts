@@ -35,12 +35,24 @@ async function detect(project: ProjectContext): Promise<FeaturePresence> {
     project.packageManager
   );
   const files = await planAiRulesFiles(snapshot, selectedTools(project));
-  const pending = files.filter((file) => file.mode !== 'unchanged');
+  const skipped = files.filter((file) => file.mode === 'skipped');
+  const pending = files.filter(
+    (file) => file.mode !== 'unchanged' && file.mode !== 'skipped'
+  );
 
-  if (pending.length === 0) {
+  if (pending.length === 0 && skipped.length === 0) {
     return {
       present: true,
       detail: 'AGENTS.md and the selected tool files are already up to date',
+    };
+  }
+
+  if (pending.length === 0) {
+    return {
+      present: false,
+      detail: `Skipped because the devboiler markers are broken: ${skipped
+        .map((file) => file.path)
+        .join(', ')}`,
     };
   }
 

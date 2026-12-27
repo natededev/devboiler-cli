@@ -8,7 +8,7 @@ DevBoiler is a zero-bloat project scaffolding CLI for React + Vite + TypeScript.
 
 ## Core Philosophy
 
-1. **Upstream-first:** DevBoiler shells out to `create-vite@latest` (React + TypeScript template) so the generated output always tracks the latest Vite defaults.
+1. **Upstream-first:** DevBoiler shells out to a pinned `create-vite` release (React + TypeScript template) so the generated output tracks known-good Vite defaults instead of whatever `@latest` points at that day. `DEVBOILER_CREATE_VITE` overrides the selector for testing.
 
 2. **Bloat-free baseline:** immediately after scaffolding, DevBoiler strips default styling and demo assets, empties `index.css`, replaces `App.tsx` with a minimal starter, and rebrands `index.html` with a DevBoiler favicon + project title.
 
@@ -175,14 +175,16 @@ If any step throws (a spawned command exits non-zero or a file operation fails),
 
 ## ViteService (`src/services/ViteService.ts`)
 
-Scaffolds the base project by spawning `create-vite@latest` directly, bypassing the `npm create` wrapper (whose install/dev-server prompts can hang the CLI):
+Scaffolds the base project by spawning a pinned `create-vite` release directly, bypassing the `npm create` wrapper (whose install/dev-server prompts can hang the CLI). `PINNED_CREATE_VITE_VERSION` is the newest release line that passes the unit and E2E suites; `DEVBOILER_CREATE_VITE` overrides it (any version or dist-tag) for testing.
 
 | Package manager | Command |
 |-----------------|---------|
-| npm | `npx --yes create-vite@latest <name> --template react-ts --no-interactive [--eslint]` |
-| pnpm | `pnpm dlx create-vite@latest <name> --template react-ts --no-interactive [--eslint]` |
-| yarn | `yarn create vite@latest <name> --template react-ts --no-interactive [--eslint]` |
+| npm | `npx --yes create-vite@<pinned> <name> --template react-ts --no-interactive [--eslint]` |
+| pnpm | `pnpm dlx create-vite@<pinned> <name> --template react-ts --no-interactive [--eslint]` |
+| yarn >= 2 | `yarn dlx create-vite@<pinned> <name> --template react-ts --no-interactive [--eslint]` |
+| yarn 1 | `npx --yes create-vite@<pinned> <name> --template react-ts --no-interactive [--eslint]` |
 
+- Yarn 1's `yarn create <pkg>@<version>` installs the right version but then tries to run a binary named after the spec, so it cannot run a pinned starter kit. DevBoiler detects the Yarn major (`yarn --version`) and uses npx for scaffolding on Yarn 1, printing a note; dependencies are still installed with yarn.
 - `--no-interactive` prevents create-vite from prompting to install dependencies or start the dev server; DevBoiler owns installation and configuration afterwards.
 - `--eslint` is passed only when the ESLint + Prettier feature is requested, so the template ships a flat `eslint.config.js` (newer create-vite releases otherwise default to Oxlint for React templates). Older create-vite releases ignore the flag harmlessly.
 - Spawned with `stdio: 'inherit'` and `shell: true` on Windows so output flows to the user's terminal.
@@ -230,8 +232,8 @@ The shared generator for `devboiler add ai-rules` and `devboiler create --ai`.
 - **Targets:** `AGENTS.md` is always written. `CLAUDE.md` and `GEMINI.md` contain a short intro plus `@AGENTS.md` (the documented import syntax for both tools). `.github/copilot-instructions.md` carries a short stack/command summary plus a pointer to `AGENTS.md`. `.clinerules/devboiler.md` mirrors the same managed facts as `AGENTS.md`. `cursor` adds no file because Cursor reads `AGENTS.md` directly; the CLI says so in its notes. `all` selects every target.
 - **User-owned vs managed:** when a file is created, its title/intro (and `AGENTS.md`'s “Project overview” section with the placeholder) is written outside the markers and is never rewritten. Only Stack, Commands, Structure, Conventions, and Rules for the assistant are managed. Existing files without markers get just the managed block appended — no overview is added.
 - **Facts from the project:** package.json (React/Vite majors, TypeScript, Tailwind v4 and the Vite plugin, Zustand, React Router, Prettier/ESLint), tsconfig (`strict`, `@/*` paths), `vite.config.ts`, and existence checks for known folders/files. Commands list only the `dev`/`build`/`lint`/`format`/`test`/`preview` scripts that actually exist, using the detected package manager. The `@/` alias example only references `src/store/counterStore.ts` when that file exists, otherwise it states that `@/` maps to `src/`. Sections and bullets are omitted when the fact is absent.
-- **Managed block:** `applyManagedBlock()` returns `create` (missing file), `update` (replace only the marked region), `append` (no markers — keep user text and add the block), or `unchanged` (idempotent re-runs). Content outside the markers is never rewritten.
-- **Auto-refresh:** `planAgentsRefresh()` overlays the pending `FeaturePlan` (packages plus created/modified file contents) on a `ProjectSnapshot`, regenerates `AGENTS.md`, and `mergePlans()` folds it into the feature’s plan. It only runs when `AGENTS.md` already contains a managed block.
+- **Managed block:** `applyManagedBlock()` returns `create` (missing file), `update` (replace only the marked region), `append` (no markers — keep user text and add the block), `unchanged` (idempotent re-runs), or `skipped` (broken markers). Broken means anything other than exactly one begin marker followed by exactly one end marker — only one of the two, duplicated blocks, or reversed order. A skipped file is returned byte-identical, the plan carries a `Warning:` note, and `--yes`/`--force` never change that. The block is written with the file's dominant line ending, so CRLF files keep CRLF. Content outside the markers is never rewritten.
+- **Auto-refresh:** `planAgentsRefresh()` overlays the pending `FeaturePlan` (packages plus created/modified file contents) on a `ProjectSnapshot`, regenerates `AGENTS.md`, and `mergePlans()` folds it into the feature’s plan. It only runs when `AGENTS.md` already contains a valid managed block; broken markers produce a warning note instead of a rewrite.
 - **Create flow:** `writeAiRulesFiles()` plans against the finished project and applies through `applyPlan()`, so a failure rolls the files back through the same transaction used by `add`.
 
 ## PackageManagerService (`src/services/PackageManagerService.ts`)
@@ -247,7 +249,7 @@ When `--skip-install` is active, `FeatureService` swaps installs for `installOrR
 
 Checks the local environment and renders a dashboard-style summary:
 
-- **Checks (run concurrently via `Promise.all`):** Node.js version (must be `>= 18`), npm, git, pnpm, yarn.
+- **Checks (run concurrently via `Promise.all`):** Node.js version (must be `>= 22.12.0`), npm, git, pnpm, yarn.
 - **Mandatory checks:** Node.js and npm — any failure yields a hard error verdict. git, pnpm, and yarn are optional: a missing tool produces a soft warning that also shows the check's install URL (git is optional because `create` never needs it).
 - Missing package managers are reported with their correct install URLs: `https://pnpm.io/installation`, `https://yarnpkg.com`, `https://www.npmjs.com`.
 - Binary discovery uses `where` on Windows and `which` elsewhere.
@@ -328,7 +330,7 @@ first), and builds + lints both projects.
 
 ### Packaging
 
-The published package contains `dist`, `bin`, `assets`, `README.md`, `LICENSE`, and `CHANGELOG.md` (see the `files` array in `package.json`). `engines.node` is `>=18`. The logo consumed at runtime lives at `assets/devboiler.svg` and is resolved relative to the compiled code.
+The published package contains `dist`, `bin`, `assets`, `README.md`, `LICENSE`, and `CHANGELOG.md` (see the `files` array in `package.json`). `engines.node` is `>=22.12.0`; `src/index.ts` checks the running version before Commander starts and exits non-zero with an upgrade message on anything older. The logo consumed at runtime lives at `assets/devboiler.svg` and is resolved relative to the compiled code.
 
 ## Known Limitations
 

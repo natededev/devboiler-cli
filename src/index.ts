@@ -3,6 +3,7 @@
 import { Command } from 'commander';
 import chalk from 'chalk';
 import { createCommand, addCommand, doctorCommand } from './commands/index.js';
+import { isSupportedNodeVersion, unsupportedNodeMessage } from './utils/index.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -19,6 +20,13 @@ const packageJson = JSON.parse(
  * Sets up Commander with all commands and global options
  */
 function main(): void {
+  // Fail fast (and clearly) on a Node.js version the stack no longer supports:
+  // create-vite needs ^20.19.0 || >=22.12.0, and Node 18/20 are end of life.
+  if (!isSupportedNodeVersion(process.versions.node)) {
+    console.error(chalk.red(unsupportedNodeMessage(process.versions.node)));
+    process.exit(1);
+  }
+
   const program = new Command();
 
   program

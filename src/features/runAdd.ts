@@ -298,6 +298,18 @@ export async function runAdd(options: RunAddOptions): Promise<RunAddResult> {
     output(line);
   }
 
+  // Nothing to create, modify, or install: every candidate file was skipped
+  // (e.g. broken devboiler markers). The warnings above explain why; do not
+  // report a successful write.
+  if (plan.creates.length + plan.modifies.length + plan.packages.length === 0) {
+    output(
+      chalk.yellow(
+        'Nothing was written — the devboiler-managed files were left untouched.'
+      )
+    );
+    return { status: 'already-present', exitCode: 0, plan };
+  }
+
   if (options.dryRun) {
     output(chalk.cyan('Dry run — nothing was written and nothing was installed.'));
     return { status: 'dry-run', exitCode: 0, plan };

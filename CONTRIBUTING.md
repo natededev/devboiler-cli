@@ -4,7 +4,7 @@ Thanks for your interest in improving DevBoiler!
 
 ## Getting started
 
-- Node.js >= 18 (20 or 22 recommended)
+- Node.js >= 22.12.0 (22 and 24 are the supported lines; Node 18 and 20 are end-of-life)
 - npm >= 9
 
 ```bash
@@ -32,7 +32,7 @@ npm ci
 | `npm run format` | Prettier over `src/**/*.ts` |
 | `npm test` | Unit tests (Vitest, offline, no network) |
 | `npm run test:watch` | Unit tests in watch mode |
-| `npm run test:e2e` | End-to-end smoke test: build → `npm pack` → install the tarball into a temp dir → scaffold projects, add features (including the AI-ready scenario and AGENTS.md refresh), then `npm run build` + `npm run lint` in the generated apps. Needs network; not part of `npm test`. |
+| `npm run test:e2e` | End-to-end smoke test: build → `npm pack` → install the tarball into a temp dir → scaffold projects, add features (including the AI-ready scenario and AGENTS.md refresh), then `npm run build` + `npm run lint` in the generated apps. Needs network; not part of `npm test`. Scaffolds with a pinned `create-vite`; set `DEVBOILER_CREATE_VITE=latest` (or any version) to test another release. |
 
 ## Pull requests
 
@@ -41,7 +41,7 @@ npm ci
 3. Run `npm run build`, `npm run typecheck`, `npm run lint`, and `npm test` locally — all must pass.
 4. If your change touches scaffolding output or the create flow, also run `npm run test:e2e`.
 5. Update `CHANGELOG.md` under `[Unreleased]` (do not bump the version yourself).
-6. Open a pull request against `main`. CI runs on Node 20 and 22 (ubuntu-latest) and Node 22 (windows-latest); the E2E workflow runs on PRs to `main` and every Monday.
+6. Open a pull request against `main`. CI runs on Node 22.12.0, 22, and 24 (ubuntu-latest) plus Node 22 (windows-latest and macos-latest); the E2E workflow runs on PRs to `main` and every Monday as two jobs — pinned and latest `create-vite`.
 
 ## Commit style
 

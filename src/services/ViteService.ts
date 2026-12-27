@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
-import { trackChildProcess } from '../utils/index.js';
+import { spawn, execFileSync } from 'node:child_process';
+import { trackChildProcess, logger } from '../utils/index.js';
 import type { PackageManager } from '../types/index.js';
 
 /**
@@ -14,6 +14,33 @@ import type { PackageManager } from '../types/index.js';
  */
 
 /**
+ * create-vite release DevBoiler scaffolds with.
+ *
+ * Pinned deliberately: `create-vite@latest` moves under our feet and has
+ * broken the generated project more than once. This is the newest release line
+ * that passes the unit tests and the E2E smoke test. Bump it only after running
+ * `npm test` and `npm run test:e2e` against the candidate.
+ *
+ * Override for testing with the DEVBOILER_CREATE_VITE environment variable
+ * (any dist-tag or version, e.g. `latest`).
+ */
+export const PINNED_CREATE_VITE_VERSION = '9.4.2';
+
+/**
+ * The create-vite selector to use: DEVBOILER_CREATE_VITE when set, otherwise
+ * the pinned version.
+ */
+export function resolveCreateViteVersion(
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  const override = env.DEVBOILER_CREATE_VITE?.trim();
+  return override && override.length > 0
+    ? override
+    : PINNED_CREATE_VITE_VERSION;
+}
+
+
+/**
  * Options for the scaffold step
  */
 export interface ScaffoldOptions {
@@ -24,6 +51,102 @@ export interface ScaffoldOptions {
   eslint?: boolean;
 }
 
+export interface CreateViteCommand {
+  cmd: string;
+  args: string[];
+  /**
+   * Set when Yarn 1 is in use: it cannot execute a version-pinned
+   * `yarn create <pkg>@<version>` (the shim is named after the spec and fails),
+   * so the pinned create-vite runs through npx instead.
+   */
+  note?: string;
+}
+
+/**
+ * Detect the Yarn major version (1 for classic, >= 2 for berry).
+ * Returns null when yarn is missing or does not report a version.
+ */
+export function detectYarnMajor(): number | null {
+  try {
+    const output = execFileSync('yarn', ['--version'], {
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      shell: process.platform === 'win32',
+    });
+    const major = Number.parseInt(output.trim().split('.')[0] ?? '', 10);
+    return Number.isFinite(major) ? major : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build the command that scaffolds a project.
+ *
+ * We call create-vite directly instead of going through npm create/pnpm
+ * create/yarn create because those wrappers add prompts that can hang the CLI.
+ *
+ * - npm: `npx --yes create-vite@<version>`
+ * - pnpm: `pnpm dlx create-vite@<version>`
+ * - yarn >= 2: `yarn dlx create-vite@<version>`
+ * - yarn 1: `npx --yes create-vite@<version>` (Yarn 1's `yarn create` cannot
+ *   run a version-pinned starter kit)
+ *
+ * The --no-interactive flag prevents create-vite from prompting to install
+ * dependencies and start the dev server. DevBoiler handles all installation
+ * and configuration after scaffolding completes.
+ */
+export function buildCreateViteCommand(
+  packageManager: PackageManager,
+  projectName: string,
+  scaffoldOptions: ScaffoldOptions = {},
+  version: string = resolveCreateViteVersion(),
+  yarnMajor: number | null = null
+): CreateViteCommand {
+  const baseArgs = [
+    projectName,
+    '--template',
+    'react-ts',
+    '--no-interactive',
+  ];
+
+  // When the ESLint + Prettier feature is requested, ask create-vite for
+  // its ESLint variant (newer create-vite releases default to Oxlint for
+  // React templates). Older create-vite releases ignore the flag and
+  // already scaffold with ESLint.
+  if (scaffoldOptions.eslint) {
+    baseArgs.push('--eslint');
+  }
+
+  switch (packageManager) {
+    case 'npm':
+      return {
+        cmd: 'npx',
+        args: ['--yes', `create-vite@${version}`, ...baseArgs],
+      };
+    case 'pnpm':
+      return {
+        cmd: 'pnpm',
+        args: ['dlx', `create-vite@${version}`, ...baseArgs],
+      };
+    case 'yarn':
+      if (yarnMajor !== null && yarnMajor >= 2) {
+        return {
+          cmd: 'yarn',
+          args: ['dlx', `create-vite@${version}`, ...baseArgs],
+        };
+      }
+      return {
+        cmd: 'npx',
+        args: ['--yes', `create-vite@${version}`, ...baseArgs],
+        note:
+          yarnMajor === 1
+            ? 'Yarn 1 cannot run a version-pinned create-vite — using npx for scaffolding; dependencies are still installed with yarn.'
+            : 'Yarn version could not be detected — using npx for scaffolding; dependencies are still installed with yarn.',
+      };
+  }
+}
+
 export class ViteService {
   private readonly packageManager: PackageManager;
 
@@ -32,50 +155,19 @@ export class ViteService {
   }
 
   /**
-   * Get the create vite command for the current package manager
-   * We call create-vite directly instead of going through npm create/pnpm create/yarn create
-   * because the npm create wrapper has prompts that can hang the CLI.
-   *
-   * The --no-interactive flag prevents create-vite from prompting to install
-   * dependencies and start the dev server. DevBoiler handles all installation
-   * and configuration after scaffolding completes.
+   * The create-vite command for the current package manager.
    */
   private getCreateCommand(
     projectName: string,
     scaffoldOptions: ScaffoldOptions
-  ): { cmd: string; args: string[] } {
-    const baseArgs = [
+  ): CreateViteCommand {
+    return buildCreateViteCommand(
+      this.packageManager,
       projectName,
-      '--template',
-      'react-ts',
-      '--no-interactive',
-    ];
-
-    // When the ESLint + Prettier feature is requested, ask create-vite for
-    // its ESLint variant (newer create-vite releases default to Oxlint for
-    // React templates). Older create-vite releases ignore the flag and
-    // already scaffold with ESLint.
-    if (scaffoldOptions.eslint) {
-      baseArgs.push('--eslint');
-    }
-
-    switch (this.packageManager) {
-      case 'npm':
-        return {
-          cmd: 'npx',
-          args: ['--yes', 'create-vite@latest', ...baseArgs],
-        };
-      case 'pnpm':
-        return {
-          cmd: 'pnpm',
-          args: ['dlx', 'create-vite@latest', ...baseArgs],
-        };
-      case 'yarn':
-        return {
-          cmd: 'yarn',
-          args: ['create', 'vite@latest', ...baseArgs],
-        };
-    }
+      scaffoldOptions,
+      resolveCreateViteVersion(),
+      this.packageManager === 'yarn' ? detectYarnMajor() : null
+    );
   }
 
   /**
@@ -88,10 +180,13 @@ export class ViteService {
     scaffoldOptions: ScaffoldOptions = {}
   ): Promise<void> {
     return new Promise((resolve, reject) => {
-      const { cmd, args } = this.getCreateCommand(
+      const { cmd, args, note } = this.getCreateCommand(
         projectName,
         scaffoldOptions
       );
+      if (note) {
+        logger.info(note);
+      }
 
       const child = trackChildProcess(
         spawn(cmd, args, {

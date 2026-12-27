@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-27
+
+### Changed
+- **Node.js requirement raised to `>= 22.12.0`.** Node 18 and 20 are end-of-life, and `create-vite` no longer runs on Node 18. `engines.node` is now `>=22.12.0`, `@types/node` tracks `^22`, `devboiler doctor` checks the full 22.12.0 baseline instead of a major version, and the CLI refuses to start on older releases: it prints `DevBoiler requires Node.js >= 22.12.0. You are running <version>. Upgrade from https://nodejs.org/en/download` and exits with code 1.
+- `create-vite` is pinned to `9.4.2` (the newest major release line that passes the unit and E2E suites) instead of resolving `@latest` on every run. Set `DEVBOILER_CREATE_VITE` to any version or dist-tag to test another release, e.g. `DEVBOILER_CREATE_VITE=latest devboiler create my-app`.
+- Yarn scaffolding now works and stays pinned: `yarn dlx create-vite@<version>` on Yarn 2+, and an `npx` fallback on Yarn 1, whose versioned `yarn create <pkg>@<version>` shim cannot execute. Dependencies are still installed with the selected package manager.
+- CI now runs on Node 22.12.0, 22, and 24 (Linux) plus Node 22 on Windows and macOS. The weekly E2E workflow runs two jobs, one against the pinned `create-vite` and one against `latest`.
+
+### Fixed
+- `devboiler add ai-rules` (and the automatic `AGENTS.md` refresh after later `add` runs) never destroys user-written text. Hand-written files without markers still get the managed block appended; files with a valid block only have the block replaced; and files with broken markers — a lone begin or end marker, duplicated blocks, or reversed order — are now skipped byte-identically with a warning instead of being appended to or partially rewritten. `--yes` and `--force` do not bypass this.
+- Managed blocks now use the file's line endings, so CRLF files stay CRLF instead of gaining a mixed-ending block.
+- The dry-run preview and the written file always match: both come from the same computed content, including the line-ending choice.
+
+### Added
+- Regression tests for the Node.js baseline, the create-vite command for npm/pnpm/yarn (classic and berry), the `DEVBOILER_CREATE_VITE` override, and AI-rules safety: hand-written `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, and `.clinerules/devboiler.md`; valid blocks in every target; broken and duplicated markers; CRLF; `--force`; preview-equals-write; and the auto-refresh path. 119 unit tests total.
+- `DEVBOILER_CREATE_VITE` is documented in the README and CONTRIBUTING guide.
+
 ## [1.2.0] - 2026-12-27
 
 ### Added

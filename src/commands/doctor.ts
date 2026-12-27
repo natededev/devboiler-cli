@@ -4,14 +4,13 @@ import { promisify } from 'node:util';
 import chalk from 'chalk';
 import { logger } from '../utils/index.js';
 import { createSpinner } from '../utils/index.js';
+import {
+  MINIMUM_NODE_VERSION,
+  isSupportedNodeVersion,
+} from '../utils/index.js';
 import type { DoctorCheckResult } from '../types/index.js';
 
 const execAsync = promisify(exec);
-
-/**
- * Minimum supported Node.js major version
- */
-const MIN_NODE_MAJOR = 18;
 
 /**
  * Display the doctor ASCII banner
@@ -66,20 +65,19 @@ function getWhichCommand(binary: string): string {
  */
 async function checkNodeVersion(): Promise<DoctorCheckResult> {
   const version = process.version;
-  const major = parseInt(version.replace('v', '').split('.')[0] ?? '0', 10);
 
-  if (major >= MIN_NODE_MAJOR) {
+  if (isSupportedNodeVersion(version)) {
     return {
       name: 'Node.js',
       passed: true,
-      message: `${version} (>= ${MIN_NODE_MAJOR}.0.0)`,
+      message: `${version} (>= ${MINIMUM_NODE_VERSION})`,
     };
   }
 
   return {
     name: 'Node.js',
     passed: false,
-    message: `${version} (< ${MIN_NODE_MAJOR}.0.0) — upgrade required`,
+    message: `${version} (< ${MINIMUM_NODE_VERSION}) — upgrade required (https://nodejs.org/en/download)`,
   };
 }
 
