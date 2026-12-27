@@ -38,9 +38,11 @@ import glob
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -92,6 +94,32 @@ def child_env(extra: dict | None = None) -> dict:
     if extra:
         env.update(extra)
     return env
+
+
+def _force_writable(function, target, _error) -> None:
+    """rmtree callback: git marks its object files read-only on Windows."""
+    try:
+        os.chmod(target, stat.S_IWRITE)
+        function(target)
+    except OSError:
+        pass
+
+
+def remove_tree(path: Path, attempts: int = 10) -> bool:
+    """Delete a directory, retrying: Windows keeps files locked for a few
+    seconds and git objects are read-only. Returns False when it is still there."""
+    handler = (
+        {"onexc": _force_writable}
+        if sys.version_info >= (3, 12)
+        else {"onerror": _force_writable}
+    )
+    for _ in range(attempts):
+        try:
+            shutil.rmtree(path, **handler)
+            return True
+        except OSError:
+            time.sleep(0.5)
+    return not path.exists()
 
 
 def run(command: list[str], cwd: Path, capture: bool = False, env: dict | None = None):
@@ -458,8 +486,8 @@ def main() -> None:
     finally:
         if args.keep:
             log(f"kept work directory: {workdir}")
-        else:
-            shutil.rmtree(workdir, ignore_errors=True)
+        elif not remove_tree(workdir):
+            log(f"could not fully delete {workdir}; remove it manually")
 
 
 if __name__ == "__main__":
