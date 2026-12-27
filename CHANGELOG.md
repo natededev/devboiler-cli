@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-27
+
+### Changed
+- **README rewritten in plain language for React developers.** It now explains, in this order: what the tool does in one sentence, a recording of `add --dry-run`, quick start and what `create` produces, `add` on an existing project (preview, confirmation, rollback, git warnings), the AI instruction files, what devboiler will never do, every command and flag with exit codes, requirements (Node.js >= 22.18), contributing, security and license. Marketing terms from the old page are gone, and every command and behaviour described was run or read against the source.
+- **`assets/devboiler-add.gif` is now embedded in the README** (absolute `raw.githubusercontent.com` URL, so it renders on npm and GitHub). It is a 14-second recording of `devboiler add tailwind --dry-run` in a project that already has a devboiler `AGENTS.md`, showing the planned packages, the diffs for `vite.config.ts` and `src/index.css`, and the `AGENTS.md` update.
+- The GIF is produced by the new `scripts/demo-gif.py`: it builds and packs the CLI, installs the tarball into a temporary prefix, scaffolds a demo project with `--ai claude --skip-install`, commits it so the run starts clean, captures the real dry-run output with ANSI colours, and renders it with Pillow. The transcript is real output, the prompt is a fixed `~/demo/shop-app`, and the script refuses to write a GIF if the capture contains a machine path or the account name.
+
+### Fixed
+- `AGENTS.md` no longer reports `Tailwind CSS v0` after `devboiler add tailwind`. `overlaySnapshot()` used to invent `^0.0.0` for packages that are about to be installed, so the generated Stack line derived major 0 — both in the preview and in the file that was written. Planned packages now record `*`, which parses as "no known major" and lets the facts fall back to the documented Tailwind v4 default. Preview and written block still come from the same content. Regression test added (143 unit tests).
+
 ## [1.3.0] - 2026-12-27
 
 ### Changed

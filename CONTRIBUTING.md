@@ -19,6 +19,7 @@ npm ci
 - `bin/devboiler.js` — thin launcher that imports `dist/index.js`
 - `assets/` — the DevBoiler logo bundled into the npm package and stamped into generated projects
 - `scripts/e2e.mjs` — end-to-end smoke test
+- `scripts/demo-gif.py` — regenerates `assets/devboiler-add.gif` (the README recording) from real CLI output; needs Python 3 with Pillow and network access
 - `.github/workflows/` — CI and weekly E2E workflows
 
 ## Development commands

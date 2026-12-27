@@ -1,270 +1,217 @@
-<div align="center">
+# devboiler
 
-<img src="./assets/devboiler.svg" width="120" height="120" alt="devboiler logo" />
-
-# DevBoiler
-
-### The Hyper-Minimalist, Zero-Bloat Scaffolder for Modern Web Stacks
+devboiler creates a React + Vite + TypeScript project from the official `create-vite` template and strips the demo code, or adds one of the same extras to a project you already have.
 
 [![npm version](https://img.shields.io/npm/v/devboiler.svg?style=flat-square&color=zinc)](https://www.npmjs.com/package/devboiler)
 [![CI](https://github.com/natededev/devboiler-cli/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/natededev/devboiler-cli/actions/workflows/ci.yml)
 [![license](https://img.shields.io/github/license/natededev/devboiler-cli?style=flat-square&color=zinc)](LICENSE)
 
----
+![devboiler add tailwind --dry-run in a project that already has an AGENTS.md](https://raw.githubusercontent.com/natededev/devboiler-cli/main/assets/devboiler-add.gif)
 
-</div>
+That recording is a real `devboiler add tailwind --dry-run` run in a project with a devboiler `AGENTS.md`: it shows the planned package installs, the diffs for `vite.config.ts` and `src/index.css`, and the update devboiler would make to `AGENTS.md`. It is regenerated with [`scripts/demo-gif.py`](scripts/demo-gif.py).
 
-DevBoiler is an open-source command-line orchestration engine engineered to initialize production-ready, clean web workspaces instantly. It eliminates configuration fatigue, hidden wrappers, and boilerplate accumulation.
-
----
-
-## 🏗️ Core Architecture and Security Framework
-
-Unlike traditional template generators that pull downstream repository clones containing unvetted configurations, DevBoiler utilizes a direct, programmatic compilation layer modeled after enterprise pipeline primitives.
-
-### Zero-Bloat Generated Output
-
-Projects scaffolded by DevBoiler declare nothing beyond the official React + Vite + TypeScript template and the optional features you explicitly select — no wrapper libraries, no hidden runtimes, no leftovers. (DevBoiler itself is a small Node package with a handful of dependencies; those belong to the CLI and never end up in your generated project's `package.json`.)
-
-### Error Rollback
-
-Each `create` run is treated as a single workflow: if any step fails (a command exits with a non-zero code or a file operation is rejected), the partially generated project directory is deleted before the CLI exits, so you never inherit a half-configured workspace. Interrupting the run yourself is covered too: on Ctrl+C (SIGINT) or SIGTERM, DevBoiler terminates any child processes, removes the partially created directory, and exits with code 130.
-
-### Native Compilation Pipelines
-
-Harnesses the native Vite compiler plugin for Tailwind CSS v4, completely bypassing legacy PostCSS abstractions for high-performance builds.
-
-Following the design parameters found within the [Vite Core Repository](https://github.com/vitejs/vite), DevBoiler acts as a transparent orchestrator over the native build tool, ensuring your configuration remains clean, modular, and directly aligned with upstream specifications.
-
----
-
-## 🚀 Quick Start
-
-Launch the interactive setup wizard globally instantly without installation:
+## Quick start
 
 ```bash
 npx devboiler create
 ```
 
-| Command | Purpose |
-|---------|---------|
-| `devboiler create [name]` | Scaffold a new React + Vite + TypeScript project (interactive) |
-| `devboiler create [name] --yes` | Scaffold non-interactively (npm, no features) |
-| `devboiler add <feature>` | Add one feature to an existing Vite + React project |
-| `devboiler add ai-rules` | Generate `AGENTS.md` and AI tool instruction files |
-| `devboiler doctor` | Check Node.js, npm, pnpm, yarn, and git availability |
+The prompts ask for:
 
----
+1. a project name
+2. a package manager (npm, pnpm or yarn)
+3. four optional features — Tailwind CSS, Zustand, React Router, ESLint + Prettier
+4. whether to generate AI instruction files, and for which tools
 
-## ➕ Add features to an existing project
+For a non-interactive run:
 
-`devboiler add` layers one feature onto a project you already have. It expects the current folder to contain a `package.json` that lists `react` and `vite` — the same stack `create` produces. The package manager is taken from the lockfile (`package-lock.json`, `pnpm-lock.yaml`, or `yarn.lock`), falling back to npm; `-p` overrides it.
+```bash
+npx devboiler create my-app --yes                              # npm, no features, no prompts
+npx devboiler create my-app --add-tailwind --add-zustand        # npm, two features
+npx devboiler create my-app -p pnpm --skip-install              # pnpm, install later
+npx devboiler create my-app --ai all                            # AGENTS.md + every tool file
+```
+
+The result is the `create-vite` 9.4.2 `react-ts` template (React 19, Vite 8) with:
+
+- the demo code removed: `src/App.css` and the template's demo assets are deleted, `src/index.css` is emptied, and `src/App.tsx` is replaced by a minimal component
+- `@/*` mapped to `src/` in `tsconfig.app.json` and `vite.config.ts`
+- TypeScript `strict` enabled
+- the page title set to `DevBoiler | <project>` and `public/favicon.svg` pointing at the devboiler logo
+- the template's own scripts (`dev`, `build`, `lint`, `preview`), so `npm run build` and `npm run lint` work after `npm install`
+- no devboiler packages: `package.json` contains the template's dependencies plus exactly the features you selected
+
+If a step fails, the partially created directory is deleted and the CLI exits with code 1. On Ctrl+C or SIGTERM it kills any child process, removes the directory and exits with code 130.
+
+## Add a feature to an existing project
 
 ```bash
 cd my-existing-app
-
-devboiler add tailwind              # print the plan, then confirm (default: No)
-devboiler add zustand --yes         # apply without asking
-devboiler add react-router --dry-run  # print the plan and exit; writes nothing
+npx devboiler add tailwind
 ```
 
-What it does:
+The current folder must contain a `package.json` that lists `react` and `vite` — the same stack `create` produces. The package manager comes from the lockfile (`package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`), falling back to npm; `-p` overrides it. Outside such a project the command stops with a clear message and exit code 1.
 
-1. Detects the project and the package manager, and stops with a clear message outside a Vite + React project.
-2. Says so and exits 0 when the feature is already present.
-3. Prints the packages to install, the files it will create, and a colored unified diff for every file it will modify.
-4. Asks `Apply these changes? (y/N)` unless `--yes` is passed. `--dry-run` stops after the preview.
-5. Applies inside a transaction: if anything fails (including the install), every modified file is restored and every file the run created is deleted. Ctrl+C does the same and exits with code 130.
+A run goes like this:
 
-Git safety: in a git repository with uncommitted changes it warns and asks first (default No); `--force` or `--yes` skips that question. Outside a git repository it warns once that the changes cannot be undone with git.
+1. If the feature is already there, it says so and exits 0 without touching anything.
+2. It prints the packages to install, the files it will create, the files it will modify, and a colored unified diff for every modified file. When the project has a devboiler-managed `AGENTS.md`, that refresh is part of the same preview.
+3. It asks `Apply these changes?` with No as the default. `--yes` applies without asking; `--dry-run` stops after the preview and writes nothing.
+4. It applies everything as one transaction: if a write or an install fails, modified files are restored and files created by the run are deleted before it exits with code 1. Ctrl+C does the same rollback and exits with code 130.
 
-Available features:
+Git: in a repository with uncommitted changes it warns and asks before changing anything (default No; `--yes` or `--force` skip that question). Outside a git repository it warns that the changes cannot be undone with git.
+
+### Features
 
 | Feature | What it adds |
-|---------|--------------|
-| `tailwind` | `tailwindcss` + `@tailwindcss/vite` as devDependencies, the plugin in `vite.config.ts`, and `@import "tailwindcss";` at the top of the stylesheet imported by `src/main.tsx` |
-| `zustand` | `zustand` as a dependency and `src/store/counterStore.ts` (only when the file does not exist) |
-| `react-router` | `react-router-dom` as a dependency and `src/router.tsx` with a small `createBrowserRouter` example. `App.tsx` and `main.tsx` are not modified; the two imports needed to mount the router are printed |
-| `eslint-prettier` | `prettier` + `eslint-config-prettier` as devDependencies, `.prettierrc` when no Prettier config exists, the `format` script, and `eslint-config-prettier` layered on top of an existing flat `eslint.config.js/mjs/ts` (an unreadable config is left untouched and instructions are printed) |
-| `ai-rules` | `AGENTS.md` plus instruction files for the tools selected with `--tools` (see [AI-ready projects](#-ai-ready-projects)). Reuses the same plan/preview/apply/rollback flow |
+| --- | --- |
+| `tailwind` | `tailwindcss` and `@tailwindcss/vite` as devDependencies, the plugin import and `tailwindcss()` in the `plugins` array of `vite.config.ts`, and `@import "tailwindcss";` at the top of the stylesheet `src/main.tsx` imports |
+| `zustand` | `zustand` as a dependency and, when it does not exist yet, `src/store/counterStore.ts` with a typed example store |
+| `react-router` | `react-router-dom` as a dependency and, when it does not exist yet, `src/router.tsx` with a small `createBrowserRouter` example. `App.tsx` and `main.tsx` are not modified; the two imports needed to mount the router are printed |
+| `eslint-prettier` | `prettier` and `eslint-config-prettier` as devDependencies, `.prettierrc` when no Prettier config exists, a `format` script, and `eslint-config-prettier` layered on an existing flat `eslint.config.js/mjs/ts` (the original is kept as `eslint.config.base.<ext>`; a config without `export default` is left untouched and the manual step is printed) |
+| `ai-rules` | `AGENTS.md` plus the tool files selected with `--tools` (see below). Same preview, confirmation, transaction and rollback as every other feature |
 
-If `vite.config.ts` does not use the expected `plugins: [...]` shape, the CLI does not guess: it skips that edit and prints the exact lines to add.
+Two behaviours worth knowing:
 
-| Flag | Description |
-|------|-------------|
-| `--yes`, `-y` | Apply without asking (also skips the uncommitted-changes question) |
-| `--dry-run` | Print the preview and exit 0 without writing or installing anything |
-| `-p, --package-manager <npm \| pnpm \| yarn>` | Override the lockfile-based detection |
-| `--skip-install` | Record the latest package versions in `package.json` instead of installing them |
-| `--force` | Skip the uncommitted-changes confirmation |
-| `--tools <list>` | For `add ai-rules`: `claude`, `gemini`, `copilot`, `cline`, `cursor`, or `all` (comma-separated) |
+- `--skip-install` records the latest published versions (`^x.y.z`, looked up with `npm view`) in `package.json` instead of installing; run your package manager's install afterwards.
+- If `vite.config.ts` has no `plugins: [...]` array, devboiler does not guess. It skips that edit and prints the exact lines to add.
 
----
+## AI instruction files
 
-## 🤖 AI-ready projects
-
-`devboiler` can write instruction files that tell AI coding assistants how a project is actually built, so they stop guessing about the stack, commands, and conventions.
+devboiler can write instruction files that tell an AI assistant how the project is actually built, so it stops inventing scripts and conventions.
 
 ```bash
-# for a new project
-devboiler create my-app --ai all
+# new project
+npx devboiler create my-app --ai all
 
-# for an existing Vite + React project
-devboiler add ai-rules --tools claude,gemini,copilot,cline
+# existing Vite + React project
+npx devboiler add ai-rules --tools claude,gemini,copilot,cline
 ```
 
-Every run generates `AGENTS.md` — the shared instruction file — with a placeholder for you to describe the project, plus sections derived from real detection: React/Vite versions, TypeScript strictness, Tailwind v4, Zustand, React Router, the scripts that exist in `package.json` (using the detected package manager), the folders that exist, and conventions that are truly configured (such as the `@/*` alias). A section or bullet only appears when the project really has it. The file also tells the assistant to run the build and lint before declaring a task done, not to add dependencies without asking, not to edit lockfiles by hand, and to keep changes small.
+`AGENTS.md` is always generated. The other files are optional:
 
 | Tool | File | How it shares the rules |
-|------|------|-------------------------|
-| *(always)* | `AGENTS.md` | The cross-tool instruction file |
-| `claude` | `CLAUDE.md` | Imports `@AGENTS.md` (Claude Code's documented import syntax) |
-| `gemini` | `GEMINI.md` | Imports `@AGENTS.md` (Gemini CLI's `@file.md` import) |
-| `copilot` | `.github/copilot-instructions.md` | Short summary plus a pointer to `AGENTS.md` |
-| `cline` | `.clinerules/devboiler.md` | The same managed content as `AGENTS.md` |
+| --- | --- | --- |
+| *(always)* | `AGENTS.md` | the shared instruction file |
+| `claude` | `CLAUDE.md` | imports `@AGENTS.md` (Claude Code's import syntax) |
+| `gemini` | `GEMINI.md` | imports `@AGENTS.md` (Gemini CLI's `@file.md` import) |
+| `copilot` | `.github/copilot-instructions.md` | short summary plus a pointer to `AGENTS.md` |
+| `cline` | `.clinerules/devboiler.md` | the same managed content as `AGENTS.md` |
 | `cursor` | — | Cursor reads `AGENTS.md` from the project root, so no extra file is created |
-| `all` | — | Every target above |
+| `all` | — | every target above |
 
-`--ai` without a value (and `add ai-rules` without `--tools`) uses Claude by default. `create --yes` without `--ai` still creates no AI files. In interactive `create`, one extra question asks whether to generate AI rules and then which tools to select.
+`--ai` without a value selects Claude. `add ai-rules` without `--tools` asks which tools to write (a headless `--yes` run uses Claude). `create --yes` without `--ai` creates no AI files. In an interactive `create`, one extra question asks whether to generate them and which tools to use.
 
-**Refreshing.** Re-run `devboiler add ai-rules` to regenerate the files. Adding any other feature (`devboiler add zustand`, `devboiler add react-router`, …) also refreshes an existing `AGENTS.md` managed block as part of the same preview, confirmation, install, and rollback transaction.
+The generated block is built from what the project actually contains (during `add`, from the project after the planned change):
 
-**Editing safely.** When devboiler creates a file, the title, the one-line intro, and `AGENTS.md`’s “Project overview” section (with its placeholder) are written **above** the `<!-- devboiler:begin -->` marker. That area is yours: fill in the overview or add notes and no refresh will touch it. Everything between the markers is generated — Stack, Commands, Structure, Conventions, and Rules for the assistant — and is replaced when the file is refreshed. If a file already exists without markers, devboiler appends only the managed block at the end (it does not add an overview section) and never rewrites your existing content. If a file’s markers are broken — only one of the two markers, duplicated blocks, or reversed order — devboiler leaves that file byte-identical, prints a warning, and skips it instead of guessing. `--yes` and `--force` never override this: they only skip confirmations.
+- **Stack** — React and Vite majors, TypeScript (with strict mode when enabled), Tailwind v4, Zustand, React Router, Prettier, ESLint. A bullet only appears when the package or config is there, or is part of the change being applied.
+- **Commands** — only the scripts present in `package.json`, written with the detected package manager.
+- **Structure** — only folders and files that exist.
+- **Conventions** — only what is configured, for example the `@/` alias or the Tailwind plugin.
+- **Rules for the assistant** — run the build and lint before declaring a task done, do not add dependencies without asking, do not edit lockfiles by hand, keep changes small.
 
----
+**Refreshing.** Re-run `devboiler add ai-rules` to regenerate the files. Adding any other feature also refreshes an existing `AGENTS.md` block in the same preview, confirmation and transaction.
 
-## ✅ Requirements
+**Editing safely.** A generated file is split by `<!-- devboiler:begin -->` and `<!-- devboiler:end -->`. Everything outside those markers belongs to you: the title, the intro, and the `AGENTS.md` "Project overview" section are written once and never touched again. Everything between the markers is generated and replaced on refresh.
 
-- Node.js `>= 22.18.0` — Node 18 and 20 are end-of-life, and the pinned `create-vite` 9.x release needs Node 22.18 or newer. The CLI prints an upgrade message and exits non-zero on older releases.
-- A supported package manager: npm (bundled with Node.js), pnpm, or yarn (Yarn 1 scaffolds through npx because its versioned `yarn create` cannot run a pinned release)
-- Network access — scaffolding runs the pinned `create-vite` 9.4.2 release (set `DEVBOILER_CREATE_VITE` to test another version, e.g. `latest`) and installs packages from the npm registry.
-- Optional: git — recommended for version control and reported by `devboiler doctor`
+- A file without markers gets the block appended at the end; your text is not rewritten.
+- A file with broken markers (one marker missing, duplicated blocks, or reversed order) is left byte-identical, reported with a warning, and skipped. When every target file is skipped this way, the command exits with code 1.
+- `--yes` and `--force` do not bypass any of this; they only skip confirmation questions.
 
----
+## What devboiler will never do
 
-## 🧱 What it generates
+These are promises the code keeps; each one is covered by the points above or by the tests.
 
-Every project starts from the official `create-vite` React + TypeScript template. Its demo content is purged (default styling, demo components, and unused logo/icon assets), `@` path aliases are preconfigured, and the app is rebranded with a DevBoiler favicon and title:
+- **Never install a package you did not select.** The generated `package.json` holds the template's dependencies plus your selected features. devboiler's own dependencies stay in the CLI.
+- **Never change a file before showing you the diff.** `add` prints the plan and diffs first and defaults to No; `--yes` skips the question, `--dry-run` stops at the preview.
+- **Never replace a file you already have.** The Zustand store and the router example are only created when missing, and `add react-router` does not touch `App.tsx` or `main.tsx`. Anything that already exists is only edited as shown in the diff.
+- **Never rewrite your text in the AI files.** Only the markers' interior is generated; the rest is yours.
+- **Never guess at a config it cannot read.** Unfamiliar `vite.config.ts` or ESLint configs are left alone and the manual change is printed.
+- **Never leave a half-applied change.** A failed run restores modified files (including `package.json` and lockfiles) and deletes files it created. `node_modules` is not restored, so the CLI tells you a re-install may be needed.
+- **Never touch your git history.** It runs `git rev-parse --is-inside-work-tree` and `git status --porcelain` to decide whether to warn. It never commits, checks out, resets or pushes.
+- **Never send your code anywhere.** There is no telemetry and no account. Network traffic comes only from the package manager commands devboiler runs for you: downloading the pinned `create-vite`, installing packages, and `npm view` lookups when you pass `--skip-install`.
+- **Never install anything globally.** `create` runs `create-vite` through npx, `pnpm dlx` or `yarn dlx`; `add` installs into the current project.
 
-```
-my-app/
-├── index.html                     # Rebranded title + favicon
-├── public/
-│   └── favicon.svg                # DevBoiler logo
-├── src/
-│   ├── App.tsx                    # Minimal starter (or routed dashboard)
-│   ├── index.css                  # Empty (or Tailwind entry point)
-│   ├── main.tsx
-│   └── store/
-│       └── counterStore.ts        # --add-zustand: typed example store
-├── eslint.config.js               # --add-eslint-prettier: flat config (upstream rules + Prettier)
-├── eslint.config.base.js          # --add-eslint-prettier: preserved upstream rules
-├── .prettierrc                    # --add-eslint-prettier: formatting rules
-├── package.json                   # `format` script added alongside Prettier
-├── tsconfig.json                  # Project references
-├── tsconfig.app.json              # Owns the `@/*` path mapping
-├── tsconfig.node.json
-└── vite.config.ts                 # `@/` alias; `@tailwindcss/vite` when enabled
-```
+## Commands and flags
 
-Vite's default `oxlint` stack (or ESLint, when the feature is enabled) remains in place, so `npm run lint` and `npm run build` work out of the box.
+| Command | What it does |
+| --- | --- |
+| `devboiler create [name]` | scaffold a new project (interactive) |
+| `devboiler create [name] --yes` | scaffold without prompts (npm unless `-p`, no features unless a flag is passed) |
+| `devboiler add <feature>` | add one feature to an existing Vite + React project |
+| `devboiler add ai-rules` | generate `AGENTS.md` and the selected tool files |
+| `devboiler doctor` | check Node.js, npm, pnpm, yarn and git |
 
-Feature packages are placed accurately: runtime libraries (`zustand`, `react-router-dom`) go into `dependencies`, while build-time tooling (`tailwindcss`, `@tailwindcss/vite`, `prettier`, `eslint-config-prettier`) goes into `devDependencies`.
-
----
-
-## 🔍 System Diagnostics
-
-Verify your local machine environment is fully compatible and optimized before running a scaffold:
-
-```bash
-npx devboiler doctor
-```
-
-Only Node.js (`>= 22.18.0`) and npm are required. git, pnpm, and yarn are reported as optional — missing tools show up as warnings together with their install URL.
-
----
-
-## 🎛️ Feature Matrix
-
-Select your core engineering layers seamlessly via interactive prompts or headless CLI flags:
-
-| Feature Layer | Selected Stack | Execution Blueprint |
-|--------------|---------------|---------------------|
-| Core | React + Vite + TypeScript | Pruned, blank functional container (Vite defaults purged) |
-| Styling | Tailwind CSS v4 | Native `@tailwindcss/vite` compilation engine integrated directly into configuration |
-| State | Zustand | Boilerplate-free global stores with cross-route state persistence |
-| Routing | React Router | Clean, high-performance client-side route mappings |
-| Linting | ESLint + Prettier | Pre-configured, unified code quality and formatting rule trees |
-
----
-
-## 🔧 Headless Automation Flags
-
-Skip the prompts entirely and spin up workspaces programmatically using inline flags:
-
-```bash
-devboiler create my-app \
-  --add-tailwind \
-  --add-zustand \
-  --add-react-router \
-  --package-manager npm
-```
-
-In any headless run (an `--add-*` flag or `--yes`), the package manager defaults to npm when `-p` is not given, and unspecified features stay off. For a zero-feature baseline without any prompts:
-
-```bash
-devboiler create my-app --yes
-```
-
----
-
-## 📋 Supported Execution Flags
+### `create`
 
 | Flag | Description |
-|--------|-------------|
-| `-p, --package-manager <npm \| pnpm \| yarn>` | Explicitly target runtime executor (defaults to npm in headless runs) |
-| `--yes`, `-y` | Skips all prompts non-interactively: npm (or `-p`) is used and no features are added unless `--add-*` flags are set — requires a project name |
-| `--add-tailwind` | Injects the native Tailwind CSS v4 Vite compilation engine (installed as devDependencies) |
-| `--add-zustand` | Initializes typed global store configurations |
-| `--add-react-router` | Maps client-side application routes |
-| `--add-eslint-prettier` | Injects linting and formatting rule trees (installed as devDependencies) |
-| `--skip-install` | Scaffolds without installing anything: feature packages are recorded in package.json with their latest `^version` — run your package manager's install command afterwards |
+| --- | --- |
+| `-p, --package-manager <npm \| pnpm \| yarn>` | package manager to install with; a headless run defaults to npm |
+| `-y, --yes` | skip every prompt; requires a project name; adds no features unless `--add-*` or `--ai` is passed |
+| `--add-tailwind` | Tailwind CSS v4 via `@tailwindcss/vite` |
+| `--add-zustand` | Zustand plus `src/store/counterStore.ts` |
+| `--add-react-router` | React Router plus a routed `App.tsx` |
+| `--add-eslint-prettier` | ESLint + Prettier (scaffolds create-vite's ESLint variant) |
+| `--ai [tools]` | generate AI files; `claude` when the value is omitted; accepts `claude`, `gemini`, `copilot`, `cline`, `cursor`, `all` (comma-separated) |
+| `--skip-install` | do not install; record the latest `^version` of each package in `package.json` instead |
 
----
+Passing any `--add-*` flag also skips the feature prompts; features you do not name stay off.
 
-## 💡 Philosophy
+### `add`
 
-DevBoiler was designed around a simple principle:
+| Flag | Description |
+| --- | --- |
+| `-y, --yes` | apply without asking (also skips the uncommitted-changes question) |
+| `--dry-run` | print the preview and exit 0; nothing is written or installed |
+| `-p, --package-manager <npm \| pnpm \| yarn>` | override the lockfile-based detection |
+| `--skip-install` | record the latest `^version` in `package.json` instead of installing |
+| `--force` | skip the uncommitted-changes question |
+| `--tools <list>` | `ai-rules` only: `claude`, `gemini`, `copilot`, `cline`, `cursor`, `all` |
 
-> Generate only what developers actually need.
+`devboiler -v` prints the version and `devboiler <command> --help` prints the flags above.
 
-No hidden abstractions. No opinionated framework layers. No unnecessary dependencies. No vendor lock-in.
+### Exit codes
 
-The generated project remains fully transparent, allowing developers to work directly with upstream tooling and official documentation while maintaining complete control over their codebase.
+| Code | Meaning |
+| --- | --- |
+| `0` | the run succeeded, the feature was already present, you declined the confirmation, or it was a dry run |
+| `1` | invalid options or values, not a Vite + React project, unknown feature, unsupported Node.js version, a failed run (after rollback), or every AI file skipped because of broken markers |
+| `130` | Ctrl+C or SIGTERM during `create` or `add` (after cleanup or rollback) |
 
----
+## Requirements
 
-## 🤝 Contributing
+- **Node.js >= 22.18.0.** Node 18 and 20 are end-of-life, and the pinned `create-vite` 9.x release needs 22.18 or newer. On an older version the CLI prints `DevBoiler requires Node.js >= 22.18.0. You are running <version>. Upgrade from https://nodejs.org/en/download` and exits with code 1.
+- **A package manager:** npm (bundled with Node.js), pnpm or yarn. Yarn 1 scaffolds through npx because its versioned `yarn create` cannot run a pinned release; dependencies are still installed with yarn.
+- **Network access:** `create` downloads the pinned `create-vite` 9.4.2 through npx/dlx, and package installs come from the registry. Set `DEVBOILER_CREATE_VITE` to a plain version (`9.4.2`, `v9.4.2`, `9.4.2-beta.1`) or a dist-tag (`latest`, `next`, `beta`) to test another release; anything else is rejected before any prompt with exit code 1. `add --dry-run` needs no network.
+- **An existing project for `add`:** `package.json` must list `react` and `vite`.
+- **git (optional):** used only to warn about uncommitted changes and reported by `devboiler doctor`. It is never required for `create`.
 
-Bug reports, feature ideas, and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the full guide and commit conventions.
+## Contributing
 
-Local development checks:
+Bug reports, feature ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and commit conventions; in short:
 
 ```bash
 npm run build       # type-check and compile src/ to dist/
+npm run typecheck   # type-check src/ including tests (no emit)
 npm run lint        # ESLint over src/
 npm test            # unit tests (Vitest, offline)
-npm run test:watch  # unit tests in watch mode
-npm run test:e2e    # full smoke test: build → npm pack → install the tarball → scaffold with every feature → build + lint the generated app (needs network)
+npm run test:e2e    # full smoke test: build → npm pack → install the tarball → create and add → build and lint the generated app (needs network)
 ```
 
-CI runs the first three checks on Node 22.18.0, 22, 24, and 26 (ubuntu-latest) plus Node 24 on windows-latest and macos-latest for every push to and pull request against `main`. The E2E smoke test runs on pull requests to `main` and weekly on Mondays as two jobs — one against the pinned `create-vite` release and one against `create-vite@latest` — catching upstream drift early.
+CI runs build, lint, typecheck and unit tests on Node 22.18.0, 22, 24 and 26 (Ubuntu) plus Node 24 on Windows and macOS for pushes to and pull requests against `main`. The E2E workflow runs on pull requests to `main` and weekly, once against the pinned `create-vite` and once against `latest`.
 
----
+The README recording is generated, not hand-made:
 
-## 📄 License
+```bash
+python scripts/demo-gif.py    # rewrites assets/devboiler-add.gif
+```
 
-MIT License.
+It needs Node.js and npm (it packs and installs the CLI and downloads `create-vite`), Python 3.10+ with Pillow, and a monospace font.
 
-See the [LICENSE](LICENSE) file for details.
+## Security
+
+Please report vulnerabilities privately — see [SECURITY.md](SECURITY.md) or open a private advisory at <https://github.com/natededev/devboiler-cli/security/advisories/new>. Do not open a public issue for a security problem.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
