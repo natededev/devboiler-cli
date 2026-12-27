@@ -9,6 +9,7 @@ import {
   ViteService,
   FeatureService,
   PackageManagerService,
+  resolveCreateViteVersion,
 } from '../services/index.js';
 import {
   createOptionsSchema,
@@ -350,6 +351,10 @@ export function createCommand(program: Command): void {
         } else if (aiFlag === true) {
           aiTools = [...DEFAULT_AI_TOOLS];
         }
+
+        // Fail fast on an invalid DEVBOILER_CREATE_VITE selector (it must be a
+        // plain version or a dist-tag) before any prompt is shown.
+        resolveCreateViteVersion();
 
         // Fail fast on an invalid package manager before prompting
         if (flagPackageManager) {

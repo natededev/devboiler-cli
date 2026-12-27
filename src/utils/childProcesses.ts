@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import { exec } from 'node:child_process';
+import spawn from 'cross-spawn';
 
 /**
  * Registry of the child processes the CLI has spawned (scaffolding,
@@ -25,9 +25,10 @@ export function trackChildProcess(child: ChildProcess): ChildProcess {
 
 /**
  * Terminate every still-running child process spawned by the CLI.
- * Children on Windows are launched through a shell wrapper, so the whole
- * tree is taken down with taskkill /T /F instead of killing only the
- * wrapper process.
+ * On Windows cross-spawn starts the package managers through their `.cmd`
+ * shims without a shell, so the whole tree is taken down with
+ * `taskkill /T /F` instead of killing only the shim process. Spawned through
+ * cross-spawn (never a shell) for the same reason.
  */
 export function killAllChildProcesses(): void {
   for (const child of [...activeChildren]) {
@@ -42,7 +43,9 @@ export function killAllChildProcesses(): void {
     }
 
     if (process.platform === 'win32') {
-      exec(`taskkill /PID ${child.pid} /T /F`);
+      spawn.sync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        stdio: 'ignore',
+      });
     } else {
       child.kill('SIGTERM');
     }

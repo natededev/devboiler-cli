@@ -1,21 +1,25 @@
 import fs from 'fs-extra';
 import path from 'path';
-import { exec } from 'node:child_process';
-import { promisify } from 'node:util';
+import spawn from 'cross-spawn';
 import { logger } from '../utils/index.js';
-
-const execAsync = promisify(exec);
 
 /**
  * Resolve the latest published version of a package via
  * `npm view <pkg> version`. Needed when --skip-install prevents a real
  * install but package.json still has to list accurate versions.
+ *
+ * Spawned through cross-spawn without a shell, so the package name is passed
+ * as an argument instead of being interpolated into a shell command line.
  */
 export async function resolveLatestVersion(pkg: string): Promise<string> {
   try {
-    const { stdout } = await execAsync(`npm view ${pkg} version`);
-    const version = stdout.trim().split('\n')[0]?.trim();
-    if (!version) {
+    const result = spawn.sync('npm', ['view', pkg, 'version'], {
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const stdout = typeof result.stdout === 'string' ? result.stdout : '';
+    const version = stdout.trim().split(/\r?\n/)[0]?.trim();
+    if (result.error || result.status !== 0 || !version) {
       throw new Error(`npm view ${pkg} version returned no output`);
     }
     return `^${version}`;

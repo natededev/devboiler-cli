@@ -1,7 +1,6 @@
 import type { Command } from 'commander';
-import { exec } from 'node:child_process';
-import { promisify } from 'node:util';
 import chalk from 'chalk';
+import spawn from 'cross-spawn';
 import { logger } from '../utils/index.js';
 import { createSpinner } from '../utils/index.js';
 import {
@@ -9,8 +8,6 @@ import {
   isSupportedNodeVersion,
 } from '../utils/index.js';
 import type { DoctorCheckResult } from '../types/index.js';
-
-const execAsync = promisify(exec);
 
 /**
  * Display the doctor ASCII banner
@@ -52,12 +49,31 @@ function renderCheck(
 }
 
 /**
- * Get the platform-appropriate command to test if a binary exists in PATH
+ * Whether a binary exists in PATH. Uses `where` on Windows and `which`
+ * elsewhere, spawned through cross-spawn (no shell).
  */
-function getWhichCommand(binary: string): string {
-  return process.platform === 'win32'
-    ? `where ${binary}`
-    : `which ${binary}`;
+function binaryExists(binary: string): boolean {
+  const locator = process.platform === 'win32' ? 'where' : 'which';
+  const result = spawn.sync(locator, [binary], { stdio: 'ignore' });
+  return !result.error && result.status === 0;
+}
+
+/**
+ * First line of `<binary> --version`, or null when the binary cannot run.
+ */
+function readVersion(binary: string): string | null {
+  const result = spawn.sync(binary, ['--version'], {
+    encoding: 'utf-8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  if (
+    result.error ||
+    result.status !== 0 ||
+    typeof result.stdout !== 'string'
+  ) {
+    return null;
+  }
+  return result.stdout.trim().split(/\r?\n/)[0]?.trim() ?? '';
 }
 
 /**
@@ -85,57 +101,50 @@ async function checkNodeVersion(): Promise<DoctorCheckResult> {
  * Check if a package manager is available and return its version
  */
 async function checkPackageManager(name: string): Promise<DoctorCheckResult> {
-  try {
-    // First verify the binary exists in PATH
-    await execAsync(getWhichCommand(name));
-
-    // Then get its version
-    const { stdout } = await execAsync(`${name} --version`, {
-      env: { ...process.env },
-    });
-    const version = stdout.trim().split('\n')[0] ?? '';
-
-    return {
-      name,
-      passed: true,
-      message: version,
-    };
-  } catch {
-    const installUrl = name === 'pnpm'
-      ? 'https://pnpm.io/installation'
-      : name === 'yarn'
-        ? 'https://yarnpkg.com'
-        : 'https://www.npmjs.com';
-
-    return {
-      name,
-      passed: false,
-      message: `not found — install at ${installUrl}`,
-    };
+  if (binaryExists(name)) {
+    const version = readVersion(name);
+    if (version !== null) {
+      return {
+        name,
+        passed: true,
+        message: version,
+      };
+    }
   }
+
+  const installUrl = name === 'pnpm'
+    ? 'https://pnpm.io/installation'
+    : name === 'yarn'
+      ? 'https://yarnpkg.com'
+      : 'https://www.npmjs.com';
+
+  return {
+    name,
+    passed: false,
+    message: `not found — install at ${installUrl}`,
+  };
 }
 
 /**
  * Check if git is installed
  */
 async function checkGit(): Promise<DoctorCheckResult> {
-  try {
-    await execAsync(getWhichCommand('git'));
-    const { stdout } = await execAsync('git --version');
-    const version = stdout.trim() || 'unknown version';
-
-    return {
-      name: 'git',
-      passed: true,
-      message: version,
-    };
-  } catch {
-    return {
-      name: 'git',
-      passed: false,
-      message: 'not found — install at https://git-scm.com',
-    };
+  if (binaryExists('git')) {
+    const version = readVersion('git');
+    if (version) {
+      return {
+        name: 'git',
+        passed: true,
+        message: version,
+      };
+    }
   }
+
+  return {
+    name: 'git',
+    passed: false,
+    message: 'not found — install at https://git-scm.com',
+  };
 }
 
 /**

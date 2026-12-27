@@ -3,6 +3,7 @@ import {
   PINNED_CREATE_VITE_VERSION,
   buildCreateViteCommand,
   resolveCreateViteVersion,
+  validateCreateViteSelector,
 } from './ViteService.js';
 
 describe('create-vite command', () => {
@@ -77,6 +78,65 @@ describe('DEVBOILER_CREATE_VITE override', () => {
   it('ignores an empty override', () => {
     expect(resolveCreateViteVersion({ DEVBOILER_CREATE_VITE: '   ' })).toBe(
       PINNED_CREATE_VITE_VERSION
+    );
+  });
+});
+
+describe('DEVBOILER_CREATE_VITE validation', () => {
+  it('accepts plain versions', () => {
+    for (const value of [
+      '9.4.2',
+      'v9.4.2',
+      '0.0.1',
+      '9.4.2-beta.1',
+      '9.4.2+build.7',
+      ' 9.4.2 ',
+    ]) {
+      expect(validateCreateViteSelector(value), value).toBeNull();
+    }
+  });
+
+  it('accepts dist-tags', () => {
+    for (const value of ['latest', 'next', 'beta', 'rc-1', 'canary.2']) {
+      expect(validateCreateViteSelector(value), value).toBeNull();
+    }
+  });
+
+  it('rejects ranges, npm specs, paths and shell metacharacters', () => {
+    for (const value of [
+      '',
+      '   ',
+      '9.4',
+      '^9.0.0',
+      '~9.4.2',
+      '>=9',
+      'latest; rm -rf /',
+      '9.4.2 && calc',
+      'latest beta',
+      '../create-vite',
+      'a/b',
+      'create-vite@9.4.2',
+      'http://example.com/create-vite.tgz',
+      '9.4.2 9.3.0',
+    ]) {
+      expect(validateCreateViteSelector(value), value).not.toBeNull();
+    }
+  });
+
+  it('throws a clear error for an invalid override', () => {
+    expect(() =>
+      resolveCreateViteVersion({ DEVBOILER_CREATE_VITE: '^9.0.0' })
+    ).toThrow(
+      'Invalid DEVBOILER_CREATE_VITE value "^9.0.0". Use a plain version (e.g. 9.4.2) or a dist-tag (e.g. latest, next, beta).'
+    );
+  });
+
+  it('accepts a plain version or a dist-tag override', () => {
+    expect(resolveCreateViteVersion({ DEVBOILER_CREATE_VITE: '9.3.4' })).toBe(
+      '9.3.4'
+    );
+    expect(resolveCreateViteVersion({ DEVBOILER_CREATE_VITE: ' beta ' })).toBe(
+      'beta'
     );
   });
 });

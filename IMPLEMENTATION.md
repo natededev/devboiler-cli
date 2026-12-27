@@ -178,6 +178,10 @@ If any step throws (a spawned command exits non-zero or a file operation fails),
 
 Scaffolds the base project by spawning a pinned `create-vite` release directly, bypassing the `npm create` wrapper (whose install/dev-server prompts can hang the CLI). `PINNED_CREATE_VITE_VERSION` is `9.4.2` — the React 19 + Vite 8 template line (ESLint 10 when `--eslint` is passed) that installs cleanly with npm, pnpm, and Yarn 1 on the Node >= 22.18.0 floor required by its `hashery` dependency; `DEVBOILER_CREATE_VITE` overrides it (any version or dist-tag) for testing. Every scaffold logs the exact selector (`Scaffolding with create-vite@<version>`).
 
+`DEVBOILER_CREATE_VITE` is validated before a command is built: only a plain version (`9.4.2`, `v9.4.2`, `9.4.2-beta.1`) or an npm dist-tag (`latest`, `next`, `beta`) is accepted. Ranges, npm specs, paths, and values containing spaces or shell metacharacters are rejected with a clear error, and `create` checks the selector before its first prompt.
+
+Every command (`create-vite`, `yarn --version`, package-manager installs, the `where`/`which` probes, `npm view`, `taskkill`) is spawned through `cross-spawn` with no `shell` option. cross-spawn resolves the Windows `.cmd` shims itself, so project paths and names containing spaces survive intact and Node never emits the DEP0190 warning about passing args to a child process with `shell: true`.
+
 | Package manager | Command |
 |-----------------|---------|
 | npm | `npx --yes create-vite@<pinned> <name> --template react-ts --no-interactive [--eslint]` |
@@ -244,7 +248,7 @@ The shared generator for `devboiler add ai-rules` and `devboiler create --ai`.
 
 ## PackageManagerService (`src/services/PackageManagerService.ts`)
 
-Two methods, both spawning with `stdio: 'inherit'` and `shell: true` on Windows; every spawned child is registered in the child-process registry (`utils/childProcesses.ts`) so interrupts can terminate the whole process tree:
+Two methods, both spawning through cross-spawn with `stdio: 'inherit'` (no shell) and registering every child in the child-process registry (`utils/childProcesses.ts`) so interrupts can terminate the whole process tree:
 
 - `install(cwd)` — `npm install` / `pnpm install` / `yarn install` in the project directory.
 - `addPackages(packages, cwd, dev)` — `npm install [-D]` / `pnpm add [-D]` / `yarn add [-D]`; a no-op for empty lists.
@@ -258,7 +262,7 @@ Checks the local environment and renders a dashboard-style summary:
 - **Checks (run concurrently via `Promise.all`):** Node.js version (must be `>= 22.18.0`), npm, git, pnpm, yarn.
 - **Mandatory checks:** Node.js and npm — any failure yields a hard error verdict. git, pnpm, and yarn are optional: a missing tool produces a soft warning that also shows the check's install URL (git is optional because `create` never needs it).
 - Missing package managers are reported with their correct install URLs: `https://pnpm.io/installation`, `https://yarnpkg.com`, `https://www.npmjs.com`.
-- Binary discovery uses `where` on Windows and `which` elsewhere.
+- Binary discovery runs `where` on Windows and `which` elsewhere, and versions are read with `<binary> --version`; both are spawned through cross-spawn without a shell.
 
 ## Schemas (`src/schemas/index.ts`)
 
@@ -275,7 +279,7 @@ Checks the local environment and renders a dashboard-style summary:
 
 - `logger` — chalk-based, emoji-free: `success` / `error` / `warning` / `info` / `log` / `step` / `header` / `command` / `link`.
 - `Spinner` / `createSpinner()` — thin ora wrapper (`start` / `update` / `succeed` / `fail` / `stop` / `isActive`).
-- `childProcesses` — registry of spawned children (`trackChildProcess`) plus `killAllChildProcesses()` for interrupt cleanup (tree-kills via `taskkill /T /F` on Windows, `SIGTERM` elsewhere).
+- `childProcesses` — registry of spawned children (`trackChildProcess`) plus `killAllChildProcesses()` for interrupt cleanup (tree-kills with `cross-spawn`'s `taskkill /T /F` on Windows, `SIGTERM` elsewhere).
 
 ## Build & Development
 
@@ -325,6 +329,7 @@ first), and builds + lints both projects.
 |---------|---------|
 | `chalk` (v5, ESM) | Colored terminal output |
 | `commander` (v12) | CLI framework |
+| `cross-spawn` (v7) | Spawns package managers/create-vite without a shell (resolves Windows `.cmd` shims, keeps space-containing paths intact, avoids DEP0190) |
 | `fs-extra` (v11) | Enhanced file system operations |
 | `ora` (v5) | Loading spinners |
 | `prompts` (v2) | Interactive prompts |
@@ -332,7 +337,7 @@ first), and builds + lints both projects.
 
 ### Development
 
-`typescript` v5, `@types/node`, `@types/fs-extra`, `@types/prompts`, `eslint` v8 + `@typescript-eslint/*`, `rimraf`, `prettier` v3.
+`typescript` v5, `@types/node`, `@types/fs-extra`, `@types/prompts`, `@types/cross-spawn`, `eslint` v8 + `@typescript-eslint/*`, `rimraf`, `prettier` v3.
 
 ### Packaging
 
