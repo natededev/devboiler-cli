@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-27
+
+### Changed
+- **Node.js requirement raised to `>= 22.18.0`.** Node 18 and 20 are end-of-life, and the pinned `create-vite` 9.x release depends on `hashery`, whose engine range is `>=22.18`. `engines.node` is now `>=22.18.0`, `devboiler doctor` checks the full 22.18.0 baseline instead of a major version, and the CLI refuses to start on older releases: it prints `DevBoiler requires Node.js >= 22.18.0. You are running <version>. Upgrade from https://nodejs.org/en/download` and exits with code 1.
+- **No more shell-backed spawns (fixes Node's DEP0190 warning).** `create-vite`, the package-manager installs/adds, the `yarn --version` probe, `npm view` lookups, the doctor's `where`/`which` and `--version` probes, and the Windows `taskkill` cleanup now all go through `cross-spawn` ^7.0.6 with no `shell` option. cross-spawn resolves the `.cmd` shims itself, so arguments are never concatenated into a command line: paths and project names containing spaces work, and Node 24 no longer prints `[DEP0190] DeprecationWarning: Passing args to a child process with shell option true`. Ctrl+C handling, child-process tracking, rollback, and exit codes are unchanged (see the new registry test).
+- **`DEVBOILER_CREATE_VITE` is validated.** Only a plain version (`9.4.2`, `v9.4.2`, `9.4.2-beta.1`) or an npm dist-tag (`latest`, `next`, `beta`) is accepted; ranges (`^9`, `>=9`), npm specs, paths, and values with spaces or shell metacharacters are rejected before any prompt with `Invalid DEVBOILER_CREATE_VITE value "<value>". Use a plain version (e.g. 9.4.2) or a dist-tag (e.g. latest, next, beta).` and exit code 1.
+- `create-vite` is pinned to `9.4.2` (React 19 + Vite 8 templates) instead of resolving `@latest` on every run. Set `DEVBOILER_CREATE_VITE` to any version or dist-tag to test another release, e.g. `DEVBOILER_CREATE_VITE=latest devboiler create my-app`.
+- **Removed the `typescript-eslint` 8.55.0 downgrade.** It only existed to keep create-vite 8's ESLint 9 template installable on Node 22.12: create-vite 9.4.2's ESLint template ships ESLint 10 with `typescript-eslint` 8.x, which supports the new floor. `PINNED_TYPESCRIPT_ESLINT_VERSION`, `FeatureService.pinNodeCompatibleTooling()`, its call in `create`, and the four unit tests that covered it are gone; generated projects keep the template's own range.
+- Generated projects now always enable TypeScript strict mode during `create` (the template already does; devboiler enforces it textually without touching comments). `add` never changes an existing project's tsconfig.
+- `create` prints the exact scaffolder version (`Scaffolding with create-vite@<version>`) so the pin is visible for every package manager.
+- Yarn scaffolding now works and stays pinned: `yarn dlx create-vite@<version>` on Yarn 2+, and an `npx` fallback on Yarn 1, whose versioned `yarn create <pkg>@<version>` shim cannot execute. Dependencies are still installed with the selected package manager.
+- CI now runs on Node 22.18.0, 22, 24, and 26 (Linux) plus Node 24 on Windows and macOS. The weekly E2E workflow runs two jobs on Node 24, one against the pinned `create-vite` and one against `latest`.
+- CI and E2E workflows now use `actions/checkout@v7` and `actions/setup-node@v7`.
+- Known, deliberately deferred: `npm audit` still reports 11 dev-only advisories that need breaking upgrades — `vitest` 3 → 5 (`tinypool`, `@vitest/mocker`), `rimraf` 5 → 6 (`glob`, `minimatch`), and `@typescript-eslint/*` 7 → 8 (`minimatch`). Production dependencies are clean.
+
+### Fixed
+- `devboiler add ai-rules` (and the automatic `AGENTS.md` refresh after later `add` runs) never destroys user-written text. Hand-written files without markers still get the managed block appended; files with a valid block only have the block replaced; and files with broken markers — a lone begin or end marker, duplicated blocks, or reversed order — are now skipped byte-identically with a warning instead of being appended to or partially rewritten. `--yes` and `--force` do not bypass this.
+- `devboiler add ai-rules` now exits non-zero with a clear message when nothing was written because every target had broken devboiler markers. When at least one file is written and others are skipped, it still exits 0 and prints the warnings for the skipped files.
+- Managed blocks now use the file's line endings, so CRLF files stay CRLF instead of gaining a mixed-ending block.
+- The dry-run preview and the written file always match: both come from the same computed content, including the line-ending choice.
+- The E2E smoke test now asserts the generated project's effective TypeScript config has `strict: true` and that an implicit-any file fails to compile.
+- The `add react-router` example now renders route elements inline instead of defining local components, so create-vite's React templates (which enable `react-refresh/only-export-components` in both the Oxlint and ESLint variants) pass `npm run lint`.
+
+### Added
+- Regression tests for the Node.js baseline, the create-vite command for npm/pnpm/yarn (classic and berry), the `DEVBOILER_CREATE_VITE` override and its version/dist-tag validation, spawns never using a shell (cross-spawn is mocked and its options are asserted), child-process tracking and interrupt cleanup against a real process, strict-mode enforcement, and AI-rules safety: hand-written `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, and `.clinerules/devboiler.md`; valid blocks in every target; broken and duplicated markers; partial and full skips (exit codes); dry-run with broken markers; CRLF; `--force`; preview-equals-write; and the auto-refresh path. 142 unit tests total.
+- The E2E smoke test now works in install and workspace folders whose names contain spaces, and every DevBoiler invocation is asserted to print no `DEP0190` deprecation warning.
+- `DEVBOILER_CREATE_VITE` is documented in the README and CONTRIBUTING guide.
+
+### Security
+- `zod` upgraded from `^3.22.4` to `^4.6.7`, which fixes GHSA-mrhx-c7xc-m3w5 (memory exhaustion while validating oversized constrained collections). `npm audit --omit=dev` now reports zero vulnerabilities. Validation rules, exit codes, and user-facing messages are unchanged: the Zod 4 defaults that changed are pinned with explicit error maps (`invalid_string` → `invalid_format` is internal only, and `devboiler add -p bun` still prints `Invalid enum value. Expected 'npm' | 'pnpm' | 'yarn', received 'bun'`), and `validateProjectName` reads `issues` instead of the removed `errors` accessor.
+- `npm audit fix` (no `--force`) updated the vulnerable transitive dev dependencies `brace-expansion` 2.1.8 / 1.1.22, `js-yaml` 4.3.3, and `semver` 7.8.6.
+- Added `SECURITY.md`, which points at GitHub private vulnerability reporting for the repository instead of public issues.
+
 ## [1.2.0] - 2026-12-27
 
 ### Added

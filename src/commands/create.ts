@@ -9,6 +9,7 @@ import {
   ViteService,
   FeatureService,
   PackageManagerService,
+  resolveCreateViteVersion,
 } from '../services/index.js';
 import {
   createOptionsSchema,
@@ -351,6 +352,10 @@ export function createCommand(program: Command): void {
           aiTools = [...DEFAULT_AI_TOOLS];
         }
 
+        // Fail fast on an invalid DEVBOILER_CREATE_VITE selector (it must be a
+        // plain version or a dist-tag) before any prompt is shown.
+        resolveCreateViteVersion();
+
         // Fail fast on an invalid package manager before prompting
         if (flagPackageManager) {
           packageManagerSchema.parse(flagPackageManager);
@@ -495,6 +500,7 @@ export function createCommand(program: Command): void {
         );
         await featureService.cleanupBaseTemplate();
         await featureService.configurePathAliases();
+        await featureService.enableStrictMode();
         logger.success('Configured');
 
         // Step 3: Add requested features

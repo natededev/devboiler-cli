@@ -14,21 +14,17 @@ const ROUTER_PATH = 'src/router.tsx';
 /**
  * Small createBrowserRouter example. Deliberately standalone: App.tsx and
  * main.tsx are never modified, so the user decides how to mount the router.
+ *
+ * Route elements are inline JSX on purpose: defining (even unexported)
+ * components in a module that exports a non-component trips
+ * `react-refresh/only-export-components` in create-vite's ESLint template.
  */
 export function getRouterExample(): string {
   return `import { createBrowserRouter } from 'react-router-dom';
 
-function Home() {
-  return <h1>Home</h1>;
-}
-
-function About() {
-  return <h1>About</h1>;
-}
-
 export const router = createBrowserRouter([
-  { path: '/', element: <Home /> },
-  { path: '/about', element: <About /> },
+  { path: '/', element: <h1>Home</h1> },
+  { path: '/about', element: <h1>About</h1> },
 ]);
 `;
 }

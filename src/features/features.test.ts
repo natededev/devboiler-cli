@@ -407,6 +407,10 @@ describe('react-router feature', () => {
     const router = plan.creates.find((file) => file.path === 'src/router.tsx');
     expect(router?.content).toContain('createBrowserRouter');
     expect(router?.content).toContain('export const router');
+    // No local component definitions: they trigger react-refresh's
+    // only-export-components rule alongside the non-component `router` export.
+    expect(router?.content).not.toMatch(/function [A-Z]/);
+    expect(router?.content).toContain("element: <h1>Home</h1>");
 
     // App.tsx and main.tsx are untouched by both plan and preview notes
     expect(plan.modifies).toHaveLength(0);

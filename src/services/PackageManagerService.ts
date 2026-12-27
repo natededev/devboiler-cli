@@ -1,10 +1,15 @@
-import { spawn } from 'node:child_process';
+import spawn from 'cross-spawn';
 import { logger, trackChildProcess } from '../utils/index.js';
 import type { PackageManager } from '../types/index.js';
 
 /**
  * Service for managing package manager operations
  * Handles dependency installation across npm, pnpm, and yarn
+ *
+ * Commands are spawned through cross-spawn, never through a shell: it resolves
+ * the Windows `.cmd` shims itself, so project paths containing spaces (or any
+ * other shell metacharacters) are passed through untouched and Node's DEP0190
+ * warning about `shell: true` with args is avoided.
  */
 export class PackageManagerService {
   private readonly packageManager: PackageManager;
@@ -26,7 +31,6 @@ export class PackageManagerService {
         spawn(this.packageManager, args, {
           cwd,
           stdio: 'inherit',
-          shell: process.platform === 'win32',
         })
       );
 
@@ -78,7 +82,6 @@ export class PackageManagerService {
         spawn(this.packageManager, args, {
           cwd,
           stdio: 'inherit',
-          shell: process.platform === 'win32',
         })
       );
 

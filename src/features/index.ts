@@ -52,6 +52,8 @@ export {
   parseAiTools,
   dedupeTools,
   hasManagedBlock,
+  inspectManagedMarkers,
+  detectLineEnding,
   applyManagedBlock,
   createProjectSnapshot,
   overlaySnapshot,
@@ -73,6 +75,7 @@ export type {
   ProjectSnapshot,
   ManagedBlockMode,
   ManagedBlockResult,
+  ManagedMarkerState,
   AiRulesPlanFile,
   GeneratedFileContent,
 } from '../services/aiRules.js';

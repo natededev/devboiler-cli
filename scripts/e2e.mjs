@@ -18,9 +18,13 @@
  *
  * Any non-zero exit code fails the run. Needs network access (npm registry).
  * Kept separate from `npm test` because it is slow and hits the network.
+ *
+ * Every command is spawned through cross-spawn (never `shell: true`), the
+ * install and workspace folders deliberately contain spaces, and each
+ * DevBoiler invocation is asserted to print no DEP0190 deprecation warning.
  */
 
-import { spawnSync } from 'node:child_process';
+import spawn from 'cross-spawn';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,7 +35,13 @@ const PROJECT_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '..'
 );
-const USE_SHELL = process.platform === 'win32';
+/**
+ * Node's DEP0190 deprecation warning ("Passing args to a child process with
+ * shell option true ..."). DevBoiler must never trigger it: every command is
+ * spawned through cross-spawn without a shell.
+ */
+const DEP0190_PATTERN =
+  /\[DEP0190\]|Passing args to a child process with shell option true/;
 const APP_NAME = 'e2e-app';
 const ADD_APP_NAME = 'base';
 const AI_APP_NAME = 'ai-app';
@@ -54,32 +64,75 @@ const AI_CREATE_ARGS = [
   'claude,gemini,copilot,cline',
 ];
 
-/** Run a command to completion, inheriting stdio. Throws on non-zero exit. */
-function run(command, args, cwd) {
-  const label = [command, ...args].join(' ');
+/** Format a command line for logs. */
+function formatCommand(command, args) {
+  return [command, ...args].join(' ');
+}
+
+/**
+ * Run a command to completion, streaming its output to this process while
+ * collecting it. Returns the combined stdout+stderr. Throws on non-zero exit.
+ *
+ * cross-spawn is used instead of `shell: true` so arguments keep their
+ * quoting on Windows (paths and project folders containing spaces) and Node
+ * never emits the DEP0190 warning.
+ */
+async function run(command, args, cwd) {
+  const label = formatCommand(command, args);
   console.log(`\n[e2e] $ ${label}  (in ${cwd})`);
-  const result = spawnSync(command, args, {
-    cwd,
-    stdio: 'inherit',
-    shell: USE_SHELL,
+
+  return await new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    let output = '';
+    child.stdout?.on('data', (chunk) => {
+      output += chunk;
+      process.stdout.write(chunk);
+    });
+    child.stderr?.on('data', (chunk) => {
+      output += chunk;
+      process.stderr.write(chunk);
+    });
+
+    child.on('error', (error) => {
+      reject(new Error(`Failed to start "${label}": ${error.message}`));
+    });
+    child.on('close', (code, signal) => {
+      if (code === 0) {
+        resolve(output);
+      } else {
+        reject(
+          new Error(`Command failed with exit code ${code ?? signal}: ${label}`)
+        );
+      }
+    });
   });
-  if (result.error) {
-    throw new Error(`Failed to start "${label}": ${result.error.message}`);
-  }
-  if (result.status !== 0) {
+}
+
+/**
+ * Run a DevBoiler command and fail the run when its output contains Node's
+ * DEP0190 deprecation warning. This is the regression guard for spawning
+ * package managers and create-vite with a shell.
+ */
+async function runDevboiler(cliBin, cliArgs, cwd, scenario) {
+  const output = await run('node', [cliBin, ...cliArgs], cwd);
+  if (DEP0190_PATTERN.test(output)) {
     throw new Error(
-      `Command failed with exit code ${result.status ?? 'signal'}: ${label}`
+      `${scenario}: devboiler printed a DEP0190 deprecation warning (a child process was spawned with shell: true)`
     );
   }
+  return output;
 }
 
 /** Run a command and return stdout. Throws on non-zero exit. */
 function capture(command, args, cwd) {
-  const label = [command, ...args].join(' ');
-  const result = spawnSync(command, args, {
+  const label = formatCommand(command, args);
+  const result = spawn.sync(command, args, {
     cwd,
     encoding: 'utf8',
-    shell: USE_SHELL,
   });
   if (result.error) {
     throw new Error(`Failed to start "${label}": ${result.error.message}`);
@@ -212,7 +265,7 @@ function verifyAddScenario(projectDir) {
 }
 
 /** Prove `add tailwind --dry-run` leaves the project byte-identical. */
-function verifyDryRunWritesNothing(cliBin, projectDir) {
+async function verifyDryRunWritesNothing(cliBin, projectDir) {
   const tracked = ['package.json', 'vite.config.ts', 'src/index.css'];
   const before = new Map(
     tracked.map((relativePath) => [
@@ -221,7 +274,12 @@ function verifyDryRunWritesNothing(cliBin, projectDir) {
     ])
   );
 
-  run('node', [cliBin, 'add', 'tailwind', '--dry-run'], projectDir);
+  await runDevboiler(
+    cliBin,
+    ['add', 'tailwind', '--dry-run'],
+    projectDir,
+    'add tailwind --dry-run'
+  );
 
   for (const relativePath of tracked) {
     const after = fs.readFileSync(path.join(projectDir, relativePath));
@@ -327,20 +385,78 @@ function verifyAgentsRefresh(projectDir) {
   console.log('[e2e] AGENTS.md auto-refresh checks passed');
 }
 
-function main() {
+/** Prove generated projects keep TypeScript strict mode enabled. */
+function verifyStrictMode(projectDir) {
+  // The effective config is what tsc actually uses, not just the JSON text.
+  const showConfigOutput = capture(
+    'npx',
+    ['tsc', '-p', 'tsconfig.app.json', '--showConfig'],
+    projectDir
+  );
+  const jsonStart = showConfigOutput.indexOf('{');
+  if (jsonStart === -1) {
+    throw new Error(
+      `Could not read tsconfig.app.json --showConfig output:\n${showConfigOutput}`
+    );
+  }
+  const effectiveConfig = JSON.parse(showConfigOutput.slice(jsonStart));
+  if (effectiveConfig.compilerOptions?.strict !== true) {
+    throw new Error(
+      'Generated project does not enable TypeScript strict mode (strict !== true)'
+    );
+  }
+
+  // An implicit any must fail the build when strict is really on.
+  const probePath = path.join(projectDir, 'src', '__devboiler_strict_probe.ts');
+  fs.writeFileSync(
+    probePath,
+    'export function implicitAny(value) {\n  return value.length;\n}\n'
+  );
+  let probeStatus = 0;
+  try {
+    const result = spawn.sync(
+      'npx',
+      ['tsc', '-p', 'tsconfig.app.json', '--noEmit'],
+      { cwd: projectDir, encoding: 'utf8' }
+    );
+    if (result.error) {
+      throw new Error(
+        `Could not run the strict-mode probe: ${result.error.message}`
+      );
+    }
+    probeStatus = result.status ?? 0;
+  } finally {
+    fs.rmSync(probePath, { force: true });
+  }
+  if (probeStatus === 0) {
+    throw new Error(
+      'Generated project compiled an implicit any — strict mode is not effective'
+    );
+  }
+
+  console.log('[e2e] strict mode checks passed');
+}
+
+async function main() {
   console.log('[e2e] DevBoiler end-to-end smoke test');
+  console.log(
+    `[e2e] create-vite selector: ${process.env.DEVBOILER_CREATE_VITE?.trim() || '(pinned default)'}`
+  );
   let tempRoot = '';
   try {
     // 1. Build the CLI from the current sources
-    run('npm', ['run', 'build'], PROJECT_ROOT);
+    await run('npm', ['run', 'build'], PROJECT_ROOT);
 
     // 2. Pack the package (files allowlist: dist, bin, assets, docs)
     const tarballName = packPackage();
 
-    // 3. Prepare a throwaway install + workspace area in the OS temp dir
-    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'devboiler-e2e-'));
-    const installDir = path.join(tempRoot, 'install');
-    const workspaceDir = path.join(tempRoot, 'workspace');
+    // 3. Prepare a throwaway install + workspace area in the OS temp dir.
+    //    The folder names deliberately contain spaces: create-vite, the
+    //    package managers and the generated vite config must all cope with
+    //    them (cross-spawn passes arguments without a shell).
+    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'devboiler e2e-'));
+    const installDir = path.join(tempRoot, 'install with spaces');
+    const workspaceDir = path.join(tempRoot, 'workspace with spaces');
     fs.mkdirSync(installDir, { recursive: true });
     fs.mkdirSync(workspaceDir, { recursive: true });
 
@@ -352,8 +468,12 @@ function main() {
     fs.rmSync(path.join(PROJECT_ROOT, tarballName), { force: true });
 
     // 4. Install the tarball like a real user would
-    run('npm', ['init', '-y'], installDir);
-    run('npm', ['install', `./${tarballName}`, '--no-audit', '--no-fund'], installDir);
+    await run('npm', ['init', '-y'], installDir);
+    await run(
+      'npm',
+      ['install', `./${tarballName}`, '--no-audit', '--no-fund'],
+      installDir
+    );
 
     // 5. Scenario 1: scaffold with every feature enabled
     const cliBin = path.join(
@@ -363,30 +483,46 @@ function main() {
       'bin',
       'devboiler.js'
     );
-    run('node', [cliBin, ...CREATE_ARGS], workspaceDir);
+    await runDevboiler(cliBin, CREATE_ARGS, workspaceDir, 'create e2e-app');
 
     const generatedDir = path.join(workspaceDir, APP_NAME);
     verifyGeneratedApp(generatedDir);
-    run('npm', ['run', 'build'], generatedDir);
-    run('npm', ['run', 'lint'], generatedDir);
+    verifyStrictMode(generatedDir);
+    await run('npm', ['run', 'build'], generatedDir);
+    await run('npm', ['run', 'lint'], generatedDir);
     console.log('[e2e] scenario 1 (full scaffold) passed');
 
     // 6. Scenario 2: add features to an existing plain project
-    run('node', [cliBin, 'create', ADD_APP_NAME, '--yes'], workspaceDir);
+    await runDevboiler(
+      cliBin,
+      ['create', ADD_APP_NAME, '--yes'],
+      workspaceDir,
+      'create base'
+    );
     const addProjectDir = path.join(workspaceDir, ADD_APP_NAME);
 
-    verifyDryRunWritesNothing(cliBin, addProjectDir);
+    await verifyDryRunWritesNothing(cliBin, addProjectDir);
 
-    run('node', [cliBin, 'add', 'tailwind', '--yes'], addProjectDir);
-    run('node', [cliBin, 'add', 'zustand', '--yes'], addProjectDir);
+    await runDevboiler(
+      cliBin,
+      ['add', 'tailwind', '--yes'],
+      addProjectDir,
+      'add tailwind'
+    );
+    await runDevboiler(
+      cliBin,
+      ['add', 'zustand', '--yes'],
+      addProjectDir,
+      'add zustand'
+    );
 
     verifyAddScenario(addProjectDir);
-    run('npm', ['run', 'build'], addProjectDir);
-    run('npm', ['run', 'lint'], addProjectDir);
+    await run('npm', ['run', 'build'], addProjectDir);
+    await run('npm', ['run', 'lint'], addProjectDir);
     console.log('[e2e] scenario 2 (add to existing project) passed');
 
     // 7. Scenario 3: AI-ready project + AGENTS.md auto-refresh
-    run('node', [cliBin, ...AI_CREATE_ARGS], workspaceDir);
+    await runDevboiler(cliBin, AI_CREATE_ARGS, workspaceDir, 'create ai-app');
     const aiProjectDir = path.join(workspaceDir, AI_APP_NAME);
     verifyAiScenario(aiProjectDir);
 
@@ -401,10 +537,15 @@ function main() {
       )
     );
 
-    run('node', [cliBin, 'add', 'react-router', '--yes'], aiProjectDir);
+    await runDevboiler(
+      cliBin,
+      ['add', 'react-router', '--yes'],
+      aiProjectDir,
+      'add react-router'
+    );
     verifyAgentsRefresh(aiProjectDir);
-    run('npm', ['run', 'build'], aiProjectDir);
-    run('npm', ['run', 'lint'], aiProjectDir);
+    await run('npm', ['run', 'build'], aiProjectDir);
+    await run('npm', ['run', 'lint'], aiProjectDir);
     console.log('[e2e] scenario 3 (AI-ready project) passed');
 
     console.log(
@@ -427,4 +568,4 @@ function main() {
   }
 }
 
-main();
+await main();

@@ -8,7 +8,7 @@ DevBoiler is a zero-bloat project scaffolding CLI for React + Vite + TypeScript.
 
 ## Core Philosophy
 
-1. **Upstream-first:** DevBoiler shells out to `create-vite@latest` (React + TypeScript template) so the generated output always tracks the latest Vite defaults.
+1. **Upstream-first:** DevBoiler shells out to a pinned `create-vite` release (React + TypeScript template) so the generated output tracks known-good Vite defaults instead of whatever `@latest` points at that day. `DEVBOILER_CREATE_VITE` overrides the selector for testing.
 
 2. **Bloat-free baseline:** immediately after scaffolding, DevBoiler strips default styling and demo assets, empties `index.css`, replaces `App.tsx` with a minimal starter, and rebrands `index.html` with a DevBoiler favicon + project title.
 
@@ -149,8 +149,9 @@ Step 1: Scaffolding React + Vite + TypeScript project
   → ViteService.scaffold(name, { eslint: addEslintPrettier })
 
 Step 2: Configuring project
-  → FeatureService.cleanupBaseTemplate()    (purge demo content + rebrand)
-  → FeatureService.configurePathAliases()   (@/ import alias)
+  → FeatureService.cleanupBaseTemplate()        (purge demo content + rebrand)
+  → FeatureService.configurePathAliases()       (@/ import alias)
+  → FeatureService.enableStrictMode()           (TypeScript strict mode)
 
 Step 3: Adding features (printed only when at least one feature is enabled)
   → FeatureService.addTailwind()                (if --add-tailwind)
@@ -175,14 +176,20 @@ If any step throws (a spawned command exits non-zero or a file operation fails),
 
 ## ViteService (`src/services/ViteService.ts`)
 
-Scaffolds the base project by spawning `create-vite@latest` directly, bypassing the `npm create` wrapper (whose install/dev-server prompts can hang the CLI):
+Scaffolds the base project by spawning a pinned `create-vite` release directly, bypassing the `npm create` wrapper (whose install/dev-server prompts can hang the CLI). `PINNED_CREATE_VITE_VERSION` is `9.4.2` — the React 19 + Vite 8 template line (ESLint 10 when `--eslint` is passed) that installs cleanly with npm, pnpm, and Yarn 1 on the Node >= 22.18.0 floor required by its `hashery` dependency; `DEVBOILER_CREATE_VITE` overrides it (any version or dist-tag) for testing. Every scaffold logs the exact selector (`Scaffolding with create-vite@<version>`).
+
+`DEVBOILER_CREATE_VITE` is validated before a command is built: only a plain version (`9.4.2`, `v9.4.2`, `9.4.2-beta.1`) or an npm dist-tag (`latest`, `next`, `beta`) is accepted. Ranges, npm specs, paths, and values containing spaces or shell metacharacters are rejected with a clear error, and `create` checks the selector before its first prompt.
+
+Every command (`create-vite`, `yarn --version`, package-manager installs, the `where`/`which` probes, `npm view`, `taskkill`) is spawned through `cross-spawn` with no `shell` option. cross-spawn resolves the Windows `.cmd` shims itself, so project paths and names containing spaces survive intact and Node never emits the DEP0190 warning about passing args to a child process with `shell: true`.
 
 | Package manager | Command |
 |-----------------|---------|
-| npm | `npx --yes create-vite@latest <name> --template react-ts --no-interactive [--eslint]` |
-| pnpm | `pnpm dlx create-vite@latest <name> --template react-ts --no-interactive [--eslint]` |
-| yarn | `yarn create vite@latest <name> --template react-ts --no-interactive [--eslint]` |
+| npm | `npx --yes create-vite@<pinned> <name> --template react-ts --no-interactive [--eslint]` |
+| pnpm | `pnpm dlx create-vite@<pinned> <name> --template react-ts --no-interactive [--eslint]` |
+| yarn >= 2 | `yarn dlx create-vite@<pinned> <name> --template react-ts --no-interactive [--eslint]` |
+| yarn 1 | `npx --yes create-vite@<pinned> <name> --template react-ts --no-interactive [--eslint]` |
 
+- Yarn 1's `yarn create <pkg>@<version>` installs the right version but then tries to run a binary named after the spec, so it cannot run a pinned starter kit. DevBoiler detects the Yarn major (`yarn --version`) and uses npx for scaffolding on Yarn 1, printing a note; dependencies are still installed with yarn.
 - `--no-interactive` prevents create-vite from prompting to install dependencies or start the dev server; DevBoiler owns installation and configuration afterwards.
 - `--eslint` is passed only when the ESLint + Prettier feature is requested, so the template ships a flat `eslint.config.js` (newer create-vite releases otherwise default to Oxlint for React templates). Older create-vite releases ignore the flag harmlessly.
 - Spawned with `stdio: 'inherit'` and `shell: true` on Windows so output flows to the user's terminal.
@@ -201,6 +208,10 @@ The core service for everything that happens after scaffolding. Snippet generati
 ### `configurePathAliases()`
 - Patches the `"@/*"` path mapping into `tsconfig.app.json` (falling back to the root `tsconfig.json` for older templates) via a raw-text replace, since tsconfig files may contain comments.
 - Adds `resolve.alias` (`'@' → ./src`) into `vite.config.ts` using `fileURLToPath(new URL(...))`, because Vite configs run in ESM mode where `__dirname` doesn't exist. Skipped when `resolve:` is already configured.
+
+### `enableStrictMode()`
+- Ensures `"strict": true` in `tsconfig.app.json` (falling back to the root `tsconfig.json`) during `create`, patching the raw text so comments and formatting survive. An explicit `"strict": false` is flipped to true; a missing key is inserted right after `compilerOptions: {`.
+- Only `create` calls this. `devboiler add` never rewrites an existing project's tsconfig.
 
 ### `addTailwind()` — Tailwind CSS v4
 - Installs `tailwindcss` + `@tailwindcss/vite` into `devDependencies` (the native Vite plugin — no PostCSS pipeline, no `tailwind.config.js`, no `postcss.config.js`).
@@ -230,13 +241,14 @@ The shared generator for `devboiler add ai-rules` and `devboiler create --ai`.
 - **Targets:** `AGENTS.md` is always written. `CLAUDE.md` and `GEMINI.md` contain a short intro plus `@AGENTS.md` (the documented import syntax for both tools). `.github/copilot-instructions.md` carries a short stack/command summary plus a pointer to `AGENTS.md`. `.clinerules/devboiler.md` mirrors the same managed facts as `AGENTS.md`. `cursor` adds no file because Cursor reads `AGENTS.md` directly; the CLI says so in its notes. `all` selects every target.
 - **User-owned vs managed:** when a file is created, its title/intro (and `AGENTS.md`'s “Project overview” section with the placeholder) is written outside the markers and is never rewritten. Only Stack, Commands, Structure, Conventions, and Rules for the assistant are managed. Existing files without markers get just the managed block appended — no overview is added.
 - **Facts from the project:** package.json (React/Vite majors, TypeScript, Tailwind v4 and the Vite plugin, Zustand, React Router, Prettier/ESLint), tsconfig (`strict`, `@/*` paths), `vite.config.ts`, and existence checks for known folders/files. Commands list only the `dev`/`build`/`lint`/`format`/`test`/`preview` scripts that actually exist, using the detected package manager. The `@/` alias example only references `src/store/counterStore.ts` when that file exists, otherwise it states that `@/` maps to `src/`. Sections and bullets are omitted when the fact is absent.
-- **Managed block:** `applyManagedBlock()` returns `create` (missing file), `update` (replace only the marked region), `append` (no markers — keep user text and add the block), or `unchanged` (idempotent re-runs). Content outside the markers is never rewritten.
-- **Auto-refresh:** `planAgentsRefresh()` overlays the pending `FeaturePlan` (packages plus created/modified file contents) on a `ProjectSnapshot`, regenerates `AGENTS.md`, and `mergePlans()` folds it into the feature’s plan. It only runs when `AGENTS.md` already contains a managed block.
+- **Managed block:** `applyManagedBlock()` returns `create` (missing file), `update` (replace only the marked region), `append` (no markers — keep user text and add the block), `unchanged` (idempotent re-runs), or `skipped` (broken markers). Broken means anything other than exactly one begin marker followed by exactly one end marker — only one of the two, duplicated blocks, or reversed order. A skipped file is returned byte-identical, the plan carries a `Warning:` note, and `--yes`/`--force` never change that. The block is written with the file's dominant line ending, so CRLF files keep CRLF. Content outside the markers is never rewritten.
+- **Auto-refresh:** `planAgentsRefresh()` overlays the pending `FeaturePlan` (packages plus created/modified file contents) on a `ProjectSnapshot`, regenerates `AGENTS.md`, and `mergePlans()` folds it into the feature’s plan. It only runs when `AGENTS.md` already contains a valid managed block; broken markers produce a warning note instead of a rewrite.
+- **Exit codes:** `add ai-rules` exits 1 with `Nothing was written: <paths> skipped because its devboiler markers are broken` when every target file is skipped. If at least one file is written and others are skipped, it exits 0 and prints the warnings for the skipped files.
 - **Create flow:** `writeAiRulesFiles()` plans against the finished project and applies through `applyPlan()`, so a failure rolls the files back through the same transaction used by `add`.
 
 ## PackageManagerService (`src/services/PackageManagerService.ts`)
 
-Two methods, both spawning with `stdio: 'inherit'` and `shell: true` on Windows; every spawned child is registered in the child-process registry (`utils/childProcesses.ts`) so interrupts can terminate the whole process tree:
+Two methods, both spawning through cross-spawn with `stdio: 'inherit'` (no shell) and registering every child in the child-process registry (`utils/childProcesses.ts`) so interrupts can terminate the whole process tree:
 
 - `install(cwd)` — `npm install` / `pnpm install` / `yarn install` in the project directory.
 - `addPackages(packages, cwd, dev)` — `npm install [-D]` / `pnpm add [-D]` / `yarn add [-D]`; a no-op for empty lists.
@@ -247,10 +259,10 @@ When `--skip-install` is active, `FeatureService` swaps installs for `installOrR
 
 Checks the local environment and renders a dashboard-style summary:
 
-- **Checks (run concurrently via `Promise.all`):** Node.js version (must be `>= 18`), npm, git, pnpm, yarn.
+- **Checks (run concurrently via `Promise.all`):** Node.js version (must be `>= 22.18.0`), npm, git, pnpm, yarn.
 - **Mandatory checks:** Node.js and npm — any failure yields a hard error verdict. git, pnpm, and yarn are optional: a missing tool produces a soft warning that also shows the check's install URL (git is optional because `create` never needs it).
 - Missing package managers are reported with their correct install URLs: `https://pnpm.io/installation`, `https://yarnpkg.com`, `https://www.npmjs.com`.
-- Binary discovery uses `where` on Windows and `which` elsewhere.
+- Binary discovery runs `where` on Windows and `which` elsewhere, and versions are read with `<binary> --version`; both are spawned through cross-spawn without a shell.
 
 ## Schemas (`src/schemas/index.ts`)
 
@@ -267,7 +279,7 @@ Checks the local environment and renders a dashboard-style summary:
 
 - `logger` — chalk-based, emoji-free: `success` / `error` / `warning` / `info` / `log` / `step` / `header` / `command` / `link`.
 - `Spinner` / `createSpinner()` — thin ora wrapper (`start` / `update` / `succeed` / `fail` / `stop` / `isActive`).
-- `childProcesses` — registry of spawned children (`trackChildProcess`) plus `killAllChildProcesses()` for interrupt cleanup (tree-kills via `taskkill /T /F` on Windows, `SIGTERM` elsewhere).
+- `childProcesses` — registry of spawned children (`trackChildProcess`) plus `killAllChildProcesses()` for interrupt cleanup (tree-kills with `cross-spawn`'s `taskkill /T /F` on Windows, `SIGTERM` elsewhere).
 
 ## Build & Development
 
@@ -317,18 +329,19 @@ first), and builds + lints both projects.
 |---------|---------|
 | `chalk` (v5, ESM) | Colored terminal output |
 | `commander` (v12) | CLI framework |
+| `cross-spawn` (v7) | Spawns package managers/create-vite without a shell (resolves Windows `.cmd` shims, keeps space-containing paths intact, avoids DEP0190) |
 | `fs-extra` (v11) | Enhanced file system operations |
 | `ora` (v5) | Loading spinners |
 | `prompts` (v2) | Interactive prompts |
-| `zod` (v3) | Schema validation |
+| `zod` (v4) | Schema validation |
 
 ### Development
 
-`typescript` v5, `@types/node`, `@types/fs-extra`, `@types/prompts`, `eslint` v8 + `@typescript-eslint/*`, `rimraf`, `prettier` v3.
+`typescript` v5, `@types/node`, `@types/fs-extra`, `@types/prompts`, `@types/cross-spawn`, `eslint` v8 + `@typescript-eslint/*`, `rimraf`, `prettier` v3.
 
 ### Packaging
 
-The published package contains `dist`, `bin`, `assets`, `README.md`, `LICENSE`, and `CHANGELOG.md` (see the `files` array in `package.json`). `engines.node` is `>=18`. The logo consumed at runtime lives at `assets/devboiler.svg` and is resolved relative to the compiled code.
+The published package contains `dist`, `bin`, `assets`, `README.md`, `LICENSE`, and `CHANGELOG.md` (see the `files` array in `package.json`). `engines.node` is `>=22.18.0`; `src/index.ts` checks the running version before Commander starts and exits non-zero with an upgrade message on anything older. The logo consumed at runtime lives at `assets/devboiler.svg` and is resolved relative to the compiled code.
 
 ## Known Limitations
 

@@ -13,6 +13,7 @@ import {
   generateAgentsDocument,
   generateAgentsManagedContent,
   hasManagedBlock,
+  inspectManagedMarkers,
   parseAiTools,
   planAgentsRefresh,
   planAiRulesFiles,
@@ -20,6 +21,7 @@ import {
 } from '../services/aiRules.js';
 import { applyPlan } from './apply.js';
 import { buildPreviewLines, runAdd } from './runAdd.js';
+import { renderUnifiedDiff } from './diff.js';
 import { reactRouterFeature } from './react-router.js';
 import { aiRulesFeature } from './ai-rules.js';
 import { loadProjectContext } from './project.js';
@@ -901,3 +903,466 @@ describe('runAdd ai-rules', () => {
   });
 });
 
+
+// ---------------------------- user file safety ----------------------------
+
+const ALL_TOOL_FILES = [
+  'AGENTS.md',
+  'CLAUDE.md',
+  'GEMINI.md',
+  '.github/copilot-instructions.md',
+  '.clinerules/devboiler.md',
+];
+
+describe('broken managed markers', () => {
+  it('recognises every broken layout', () => {
+    expect(
+      inspectManagedMarkers(`# Mine\n${MANAGED_BEGIN}\nstale\n`)
+    ).toMatchObject({ state: 'broken' });
+    expect(
+      inspectManagedMarkers(`# Mine\nstale\n${MANAGED_END}\n`)
+    ).toMatchObject({ state: 'broken' });
+    expect(
+      inspectManagedMarkers(
+        `${MANAGED_BEGIN}\na\n${MANAGED_END}\n${MANAGED_BEGIN}\nb\n${MANAGED_END}\n`
+      )
+    ).toMatchObject({ state: 'broken' });
+    expect(
+      inspectManagedMarkers(`${MANAGED_END}\nstale\n${MANAGED_BEGIN}\n`)
+    ).toMatchObject({ state: 'broken' });
+
+    expect(inspectManagedMarkers('plain file\n')).toEqual({
+      state: 'none',
+      reason: null,
+    });
+    expect(
+      inspectManagedMarkers(`${MANAGED_BEGIN}\nbody\n${MANAGED_END}\n`)
+    ).toEqual({ state: 'valid', reason: null });
+  });
+
+  it('returns the file byte-identical and reports skipped', () => {
+    const existing = `# Mine\n\n${MANAGED_BEGIN}\nstale\n`;
+    const result = applyManagedBlock(existing, '## Stack\n\n- React');
+
+    expect(result.mode).toBe('skipped');
+    expect(result.content).toBe(existing);
+    expect(result.reason).toContain('begin marker');
+  });
+
+  it('writes the managed block with the file line ending', () => {
+    const existing = `# Mine\r\n\r\n${MANAGED_BEGIN}\r\nold\r\n${MANAGED_END}\r\n`;
+
+    const result = applyManagedBlock(existing, '## Stack\n\n- React');
+
+    expect(result.mode).toBe('update');
+    expect(result.content.startsWith('# Mine\r\n\r\n')).toBe(true);
+    expect(result.content).toContain(
+      `${MANAGED_BEGIN}\r\n## Stack\r\n\r\n- React\r\n${MANAGED_END}`
+    );
+    expect(result.content.replace(/\r\n/g, '')).not.toContain('\n');
+  });
+});
+
+
+
+describe('add ai-rules never rewrites user-written text', () => {
+  it('appends the managed block to hand-written files without markers', async () => {
+    const projectPath = path.join(tempDir, 'hand-written');
+    await scaffoldSimpleProject(projectPath);
+
+    const originals: Record<string, string> = {
+      'AGENTS.md': '# Team rules\n\n- Keep PRs small\n',
+      'CLAUDE.md': '# Claude notes\n\n- Answer in English\n',
+      'GEMINI.md': '# Gemini notes\n\n- Prefer small diffs\n',
+      '.github/copilot-instructions.md':
+        '# Copilot notes\n\n- Follow AGENTS.md\n',
+      '.clinerules/devboiler.md': '# Cline notes\n\n- Rule one\n',
+    };
+    await writeFixture(projectPath, originals);
+
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['claude', 'gemini', 'copilot', 'cline'],
+      yes: true,
+      force: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    expect(result.status).toBe('applied');
+    expect(result.plan?.creates).toHaveLength(0);
+
+    for (const filePath of ALL_TOOL_FILES) {
+      const original = originals[filePath] ?? '';
+      const after = await fs.readFile(path.join(projectPath, filePath), 'utf-8');
+
+      // Byte-identical prefix: nothing the user wrote was changed.
+      expect(after.slice(0, original.length)).toBe(original);
+      expect(hasManagedBlock(after)).toBe(true);
+    }
+
+    // Intros are only written for files devboiler creates.
+    await expect(
+      fs.readFile(path.join(projectPath, 'CLAUDE.md'), 'utf-8')
+    ).resolves.not.toContain('# Claude Code');
+
+    // A second run is a no-op and leaves every file untouched.
+    const second = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['claude', 'gemini', 'copilot', 'cline'],
+      yes: true,
+      force: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+    expect(second.status).toBe('already-present');
+  });
+
+  it('replaces only the managed block and keeps text on both sides', async () => {
+    const projectPath = path.join(tempDir, 'valid-block');
+    await scaffoldSimpleProject(projectPath);
+    const existing = `# Mine\n\nHand-written preamble.\n\n${MANAGED_BEGIN}\n## Stack\n\n- stale\n${MANAGED_END}\n\nUser footer that must survive.\n`;
+    await fs.writeFile(path.join(projectPath, AGENTS_PATH), existing);
+
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['cursor'],
+      yes: true,
+      force: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    expect(result.status).toBe('applied');
+    const after = await fs.readFile(
+      path.join(projectPath, AGENTS_PATH),
+      'utf-8'
+    );
+    expect(
+      after.startsWith(`# Mine\n\nHand-written preamble.\n\n${MANAGED_BEGIN}`)
+    ).toBe(true);
+    expect(
+      after.endsWith(`${MANAGED_END}\n\nUser footer that must survive.\n`)
+    ).toBe(true);
+    expect(after).not.toContain('- stale');
+    expect(after).toContain('- React 19');
+
+    const planned = result.plan?.modifies.find(
+      (file) => file.path === AGENTS_PATH
+    );
+    expect(planned?.after).toBe(after);
+  });
+
+  it.each(ALL_TOOL_FILES)(
+    'replaces only the managed block in an existing %s',
+    async (filePath) => {
+      const projectPath = path.join(tempDir, 'valid-tool');
+      await scaffoldSimpleProject(projectPath);
+      const existing = `# User start\n\n${MANAGED_BEGIN}\nstale\n${MANAGED_END}\n\nUser end\n`;
+      await writeFixture(projectPath, { [filePath]: existing });
+
+      const result = await runAdd({
+        projectRoot: projectPath,
+        featureId: 'ai-rules',
+        aiTools: ['claude', 'gemini', 'copilot', 'cline'],
+        yes: true,
+        force: true,
+        output: () => undefined,
+        installPackages: vi.fn(async () => undefined),
+      });
+
+      expect(result.status).toBe('applied');
+      const after = await fs.readFile(path.join(projectPath, filePath), 'utf-8');
+      expect(after.startsWith(`# User start\n\n${MANAGED_BEGIN}`)).toBe(true);
+      expect(after.endsWith(`${MANAGED_END}\n\nUser end\n`)).toBe(true);
+      expect(after).not.toContain('stale');
+    }
+  );
+
+
+  const brokenCases: Array<{ name: string; content: string }> = [
+    {
+      name: 'a begin marker without an end marker',
+      content: `# Mine\n\n${MANAGED_BEGIN}\nstale\n`,
+    },
+    {
+      name: 'an end marker without a begin marker',
+      content: `# Mine\n\nstale\n${MANAGED_END}\n`,
+    },
+    {
+      name: 'duplicated managed blocks',
+      content: `# Mine\n\n${MANAGED_BEGIN}\nfirst\n${MANAGED_END}\n\n${MANAGED_BEGIN}\nsecond\n${MANAGED_END}\n`,
+    },
+    {
+      name: 'reversed markers',
+      content: `# Mine\n\n${MANAGED_END}\nstale\n${MANAGED_BEGIN}\n`,
+    },
+  ];
+
+  it.each(brokenCases)(
+    'skips a file with $name and warns instead of rewriting it',
+    async ({ content }) => {
+      const projectPath = path.join(tempDir, 'broken');
+      await scaffoldSimpleProject(projectPath);
+      await fs.writeFile(path.join(projectPath, AGENTS_PATH), content);
+
+      const output: string[] = [];
+      const result = await runAdd({
+        projectRoot: projectPath,
+        featureId: 'ai-rules',
+        aiTools: ['cursor'],
+        yes: true,
+        force: true,
+        output: (line) => output.push(line),
+        installPackages: vi.fn(async () => undefined),
+      });
+
+      await expect(
+        fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8')
+      ).resolves.toBe(content);
+      expect(
+        result.plan?.modifies.some((file) => file.path === AGENTS_PATH)
+      ).toBe(false);
+      expect(result.plan?.notes.join('\n')).toContain('Warning: AGENTS.md');
+      expect(output.join('\n')).toContain('markers are broken');
+      expect(output.join('\n')).toContain('Nothing was written');
+      expect(result.status).toBe('skipped');
+      expect(result.exitCode).toBe(1);
+    }
+  );
+
+  it('keeps dry-run successful even when every target would be skipped', async () => {
+    const projectPath = path.join(tempDir, 'broken-dry-run');
+    await scaffoldSimpleProject(projectPath);
+    const broken = `# Mine\n\n${MANAGED_BEGIN}\nstale\n`;
+    await fs.writeFile(path.join(projectPath, AGENTS_PATH), broken);
+
+    const output: string[] = [];
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['cursor'],
+      dryRun: true,
+      yes: true,
+      force: true,
+      output: (line) => output.push(line),
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    expect(result.status).toBe('dry-run');
+    expect(result.exitCode).toBe(0);
+    expect(output.join('\n')).toContain('Dry run');
+    expect(output.join('\n')).toContain('markers are broken');
+    await expect(
+      fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8')
+    ).resolves.toBe(broken);
+  });
+
+  it('writes the other tool files and keeps exit 0 when only AGENTS.md is skipped', async () => {
+    const projectPath = path.join(tempDir, 'partial-skip');
+    await scaffoldSimpleProject(projectPath);
+    const broken = `# Mine\n\n${MANAGED_BEGIN}\nstale\n`;
+    await fs.writeFile(path.join(projectPath, AGENTS_PATH), broken);
+
+    const output: string[] = [];
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['claude'],
+      yes: true,
+      force: true,
+      output: (line) => output.push(line),
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    expect(result.status).toBe('applied');
+    expect(result.exitCode).toBe(0);
+    expect(result.plan?.skipped).toEqual([
+      { path: AGENTS_PATH, reason: expect.stringContaining('begin marker') },
+    ]);
+    expect(output.join('\n')).toContain('Warning: AGENTS.md');
+    expect(output.join('\n')).toContain('CLAUDE.md');
+    await expect(
+      fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8')
+    ).resolves.toBe(broken);
+    await expect(
+      fs.pathExists(path.join(projectPath, 'CLAUDE.md'))
+    ).resolves.toBe(true);
+  });
+
+  it('still writes the other tool files when AGENTS.md is broken', async () => {
+    const projectPath = path.join(tempDir, 'broken-agents');
+    await scaffoldSimpleProject(projectPath);
+    const broken = `# Mine\n\n${MANAGED_BEGIN}\nstale\n`;
+    await fs.writeFile(path.join(projectPath, AGENTS_PATH), broken);
+
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['claude'],
+      yes: true,
+      force: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    expect(result.status).toBe('applied');
+    await expect(
+      fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8')
+    ).resolves.toBe(broken);
+    await expect(
+      fs.pathExists(path.join(projectPath, 'CLAUDE.md'))
+    ).resolves.toBe(true);
+  });
+
+  it('does not refresh a broken AGENTS.md after add zustand, and warns', async () => {
+    const projectPath = path.join(tempDir, 'broken-refresh');
+    await scaffoldSimpleProject(projectPath);
+    const broken = `# Mine\n\n${MANAGED_BEGIN}\nstale\n`;
+    await fs.writeFile(path.join(projectPath, AGENTS_PATH), broken);
+
+    const output: string[] = [];
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'zustand',
+      yes: true,
+      force: true,
+      output: (line) => output.push(line),
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    expect(result.status).toBe('applied');
+    await expect(
+      fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8')
+    ).resolves.toBe(broken);
+    expect(result.plan?.skipped?.map((entry) => entry.path)).toEqual([
+      AGENTS_PATH,
+    ]);
+    expect(result.plan?.notes.join('\n')).toContain('was not refreshed');
+    expect(output.join('\n')).toContain('markers are broken');
+  });
+
+
+  it('keeps CRLF user text byte-identical and writes a CRLF block', async () => {
+    const projectPath = path.join(tempDir, 'crlf');
+    await scaffoldSimpleProject(projectPath);
+    const original = '# Notes\r\n\r\n- Keep this line\r\n';
+    await fs.writeFile(path.join(projectPath, AGENTS_PATH), original);
+
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['cursor'],
+      yes: true,
+      force: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+    expect(result.status).toBe('applied');
+
+    const appended = await fs.readFile(
+      path.join(projectPath, AGENTS_PATH),
+      'utf-8'
+    );
+    expect(appended.startsWith(original)).toBe(true);
+    expect(appended).toContain(`${MANAGED_BEGIN}\r\n`);
+    expect(appended).toContain(`\r\n${MANAGED_END}`);
+    expect(appended.replace(/\r\n/g, '')).not.toContain('\n');
+
+    // Refreshing an existing CRLF block keeps both sides and the line ending.
+    const blockStart = appended.indexOf(MANAGED_BEGIN);
+    const head = appended.slice(0, blockStart);
+    const tail = appended.slice(
+      appended.indexOf(MANAGED_END) + MANAGED_END.length
+    );
+    const second = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['cursor'],
+      yes: true,
+      force: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+    expect(second.status).toBe('already-present');
+    const after = await fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8');
+    expect(after.startsWith(head)).toBe(true);
+    expect(after.endsWith(tail)).toBe(true);
+  });
+
+  it('previews exactly what --yes writes', async () => {
+    const projectPath = path.join(tempDir, 'preview-match');
+    await scaffoldSimpleProject(projectPath);
+    const original = '# Hands off\n\n- mine\n';
+    await fs.writeFile(path.join(projectPath, AGENTS_PATH), original);
+
+    const dryOutput: string[] = [];
+    const dry = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['claude'],
+      dryRun: true,
+      yes: true,
+      force: true,
+      output: (line) => dryOutput.push(line),
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    const planned = dry.plan?.modifies.find(
+      (file) => file.path === AGENTS_PATH
+    );
+    expect(planned).toBeDefined();
+    if (!planned) {
+      throw new Error('expected an AGENTS.md modification');
+    }
+
+    // The preview shows the diff computed from the exact before/after pair...
+    const diff = renderUnifiedDiff(AGENTS_PATH, planned.before, planned.after);
+    expect(diff).not.toBe('');
+    expect(dryOutput.join('\n')).toContain(diff);
+
+    // ...and applying writes exactly that "after" content.
+    await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['claude'],
+      yes: true,
+      force: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+    const written = await fs.readFile(
+      path.join(projectPath, AGENTS_PATH),
+      'utf-8'
+    );
+    expect(written).toBe(planned.after);
+    expect(written.startsWith(original)).toBe(true);
+  });
+
+  it('honours --force without ever replacing user text', async () => {
+    const projectPath = path.join(tempDir, 'force');
+    await scaffoldSimpleProject(projectPath);
+    const original = '# Force me not to lose this\n';
+    await fs.writeFile(path.join(projectPath, AGENTS_PATH), original);
+
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      aiTools: ['cursor'],
+      yes: true,
+      force: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    expect(result.status).toBe('applied');
+    const after = await fs.readFile(
+      path.join(projectPath, AGENTS_PATH),
+      'utf-8'
+    );
+    expect(after.startsWith(original)).toBe(true);
+  });
+});

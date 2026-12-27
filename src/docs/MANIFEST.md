@@ -9,7 +9,7 @@ This document is the source of truth for the internal mechanics, command pattern
 DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instead of relying on static template folders that degrade over time, it executes an atomic pipeline:
 
 1. User input via CLI arguments, feature flags, or interactive prompts (all validated through Zod schemas)
-2. Native upstream scaffolding via `create-vite@latest` (React + Vite + TypeScript)
+2. Native upstream scaffolding via a pinned `create-vite` release (React + Vite + TypeScript; `DEVBOILER_CREATE_VITE` overrides the selector for testing)
 3. Programmatic de-bloating and feature injection
 4. Dependency installation (skippable via `--skip-install`, which instead resolves feature package versions via `npm view` and records them in package.json) and clean exit
 
@@ -32,7 +32,7 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
 - **Evaluated System Layers:**
   | Metric | Requirement | Failure Action |
   |---|---|---|
-  | Node.js runtime | `>= 18.0.0` | Mandatory. Triggers hard error if unmet. |
+  | Node.js runtime | `>= 22.18.0` | Mandatory. Triggers hard error if unmet. |
   | Git installation | Globally discoverable | Optional (`create` never needs git). Soft warning with install URL. |
   | `npm` binary | Globally discoverable | Mandatory. Triggers hard error if unmet. |
   | `pnpm` binary | Optional | Soft warning with install URL. |
@@ -66,9 +66,9 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
 - **Transactional apply:** `FileTransaction` snapshots every planned file plus `package.json` and the lockfiles before the first write. Any failure (including the install) restores the snapshots, deletes files the run created (and prunes empty directories), then exits 1. SIGINT/SIGTERM do the same and exit 130.
 - **Conservative edits:** Tailwind skips `vite.config.ts` when the `plugins: [...]` shape is not recognized and prints the exact lines; ESLint configs without `export default` are never rewritten; `react-router` never touches `App.tsx` or `main.tsx`; an existing file is never overwritten.
 - **`--skip-install`:** packages are not installed; their latest versions are resolved via `npm view` and recorded in the correct package.json section, matching the create flow.
-- **`ai-rules` feature:** `--tools` accepts `claude`, `gemini`, `copilot`, `cline`, `cursor`, or `all`. `detect()` plans the files and reports "already present" only when the managed content is current. `plan()` creates missing files and modifies existing ones through the managed-block rules below; `cursor` adds no file and is reported in the notes. Without `--tools` and `--yes`, a multi-select prompt picks the tools; with `--yes` the default is Claude.
-- **Managed block:** every generated file wraps its facts in `<!-- devboiler:begin -->` / `<!-- devboiler:end -->`. The user-owned part (the `AGENTS.md` title, intro, and Project overview placeholder, plus each tool file's intro) is written only when the file is created and stays outside the markers. Re-runs replace only the marked region; a file without markers gets the block appended; identical content produces no diff.
-- **Auto-refresh:** after planning any other feature, `runAdd` overlays the pending plan (packages and file contents) onto a project snapshot, regenerates an existing `AGENTS.md` managed block from the projected state, and merges it into the same preview, confirmation, transaction, and rollback. No managed block means no refresh.
+- **`ai-rules` feature:** `--tools` accepts `claude`, `gemini`, `copilot`, `cline`, `cursor`, or `all`. `detect()` plans the files and reports "already present" only when the managed content is current. `plan()` creates missing files and modifies existing ones through the managed-block rules below; `cursor` adds no file and is reported in the notes. Without `--tools` and `--yes`, a multi-select prompt picks the tools; with `--yes` the default is Claude. If every target is skipped because of broken markers, the command exits non-zero; partial skips keep exit 0 and print warnings.
+- **Managed block:** every generated file wraps its facts in `<!-- devboiler:begin -->` / `<!-- devboiler:end -->`. The user-owned part (the `AGENTS.md` title, intro, and Project overview placeholder, plus each tool file's intro) is written only when the file is created and stays outside the markers. Re-runs replace only the marked region; a file without markers gets the block appended; identical content produces no diff. Broken markers — only one of the pair, duplicated blocks, or reversed order — make the file `skipped`: it is left byte-identical, the plan carries a warning, and `--yes`/`--force` do not override it. Blocks use the file's dominant line ending (CRLF stays CRLF).
+- **Auto-refresh:** after planning any other feature, `runAdd` overlays the pending plan (packages and file contents) onto a project snapshot, regenerates an existing `AGENTS.md` managed block from the projected state, and merges it into the same preview, confirmation, transaction, and rollback. No managed block means no refresh; broken markers mean a warning instead of a refresh.
 
 ---
 
@@ -76,7 +76,7 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
 
 ### `ViteService.ts`
 
-- **Execution:** spawns `create-vite@latest <name> --template react-ts --no-interactive` directly, never the `npm create` wrapper (whose install/dev-server prompts can stall the CLI). Per package manager: `npx --yes` (npm), `pnpm dlx` (pnpm), `yarn create` (yarn). When the ESLint + Prettier feature is requested, `--eslint` is appended so the flat-config variant of the template is scaffolded (newer create-vite releases otherwise default to Oxlint; older releases ignore the flag harmlessly).
+- **Execution:** spawns a pinned `create-vite` release (`<name> --template react-ts --no-interactive`) directly, never the `npm create` wrapper (whose install/dev-server prompts can stall the CLI). Per package manager: `npx --yes` (npm), `pnpm dlx` (pnpm), `yarn dlx` (yarn 2+), and `npx --yes` on Yarn 1 (whose versioned `yarn create` shim cannot execute). `DEVBOILER_CREATE_VITE` overrides the pinned selector. When the ESLint + Prettier feature is requested, `--eslint` is appended so the flat-config variant of the template is scaffolded (newer create-vite releases otherwise default to Oxlint; older releases ignore the flag harmlessly).
 - **De-bloating Subroutine:** once the scaffold lands, it deletes `src/App.css`, purges the template's leftover default assets (`public/vite.svg`, `public/icons.svg`, `src/assets/` — each guarded by an existence check because create-vite defaults shift between releases), empties `src/index.css`, and rewrites `src/App.tsx` into a pristine, blank functional container.
 - **Rebrand Subroutine:** removes the template's favicon `<link>` from `index.html`, inserts one pointing at `/favicon.svg`, and sets the document title to `DevBoiler | <project>`.
 

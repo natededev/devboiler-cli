@@ -129,15 +129,15 @@ Every run generates `AGENTS.md` — the shared instruction file — with a place
 
 **Refreshing.** Re-run `devboiler add ai-rules` to regenerate the files. Adding any other feature (`devboiler add zustand`, `devboiler add react-router`, …) also refreshes an existing `AGENTS.md` managed block as part of the same preview, confirmation, install, and rollback transaction.
 
-**Editing safely.** When devboiler creates a file, the title, the one-line intro, and `AGENTS.md`’s “Project overview” section (with its placeholder) are written **above** the `<!-- devboiler:begin -->` marker. That area is yours: fill in the overview or add notes and no refresh will touch it. Everything between the markers is generated — Stack, Commands, Structure, Conventions, and Rules for the assistant — and is replaced when the file is refreshed. If a file already exists without markers, devboiler appends only the managed block at the end (it does not add an overview section) and never rewrites your existing content.
+**Editing safely.** When devboiler creates a file, the title, the one-line intro, and `AGENTS.md`’s “Project overview” section (with its placeholder) are written **above** the `<!-- devboiler:begin -->` marker. That area is yours: fill in the overview or add notes and no refresh will touch it. Everything between the markers is generated — Stack, Commands, Structure, Conventions, and Rules for the assistant — and is replaced when the file is refreshed. If a file already exists without markers, devboiler appends only the managed block at the end (it does not add an overview section) and never rewrites your existing content. If a file’s markers are broken — only one of the two markers, duplicated blocks, or reversed order — devboiler leaves that file byte-identical, prints a warning, and skips it instead of guessing. `--yes` and `--force` never override this: they only skip confirmations.
 
 ---
 
 ## ✅ Requirements
 
-- Node.js `>= 18`
-- A supported package manager: npm (bundled with Node.js), pnpm, or yarn
-- Network access — scaffolding runs `create-vite@latest` and installs packages from the npm registry
+- Node.js `>= 22.18.0` — Node 18 and 20 are end-of-life, and the pinned `create-vite` 9.x release needs Node 22.18 or newer. The CLI prints an upgrade message and exits non-zero on older releases.
+- A supported package manager: npm (bundled with Node.js), pnpm, or yarn (Yarn 1 scaffolds through npx because its versioned `yarn create` cannot run a pinned release)
+- Network access — scaffolding runs the pinned `create-vite` 9.4.2 release (set `DEVBOILER_CREATE_VITE` to test another version, e.g. `latest`) and installs packages from the npm registry.
 - Optional: git — recommended for version control and reported by `devboiler doctor`
 
 ---
@@ -181,7 +181,7 @@ Verify your local machine environment is fully compatible and optimized before r
 npx devboiler doctor
 ```
 
-Only Node.js and npm are required. git, pnpm, and yarn are reported as optional — missing tools show up as warnings together with their install URL.
+Only Node.js (`>= 22.18.0`) and npm are required. git, pnpm, and yarn are reported as optional — missing tools show up as warnings together with their install URL.
 
 ---
 
@@ -259,7 +259,7 @@ npm run test:watch  # unit tests in watch mode
 npm run test:e2e    # full smoke test: build → npm pack → install the tarball → scaffold with every feature → build + lint the generated app (needs network)
 ```
 
-CI runs the first three checks on Node 20 and 22 (ubuntu-latest) plus Node 22 (windows-latest) for every push to and pull request against `main`. The E2E smoke test runs on pull requests to `main` and weekly on Mondays, catching upstream `create-vite` drift.
+CI runs the first three checks on Node 22.18.0, 22, 24, and 26 (ubuntu-latest) plus Node 24 on windows-latest and macos-latest for every push to and pull request against `main`. The E2E smoke test runs on pull requests to `main` and weekly on Mondays as two jobs — one against the pinned `create-vite` release and one against `create-vite@latest` — catching upstream drift early.
 
 ---
 

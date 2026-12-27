@@ -238,6 +238,62 @@ export class FeatureService {
   }
 
   /**
+   * Ensure the generated project type-checks with TypeScript strict mode.
+   *
+   * The pinned create-vite template already enables it, but the template has
+   * changed this before, so the create flow enforces it textually (comments and
+   * formatting survive; no JSON round-trip). Only `create` calls this — `add`
+   * never rewrites an existing project's tsconfig.
+   */
+  async enableStrictMode(): Promise<void> {
+    const candidates = ['tsconfig.app.json', 'tsconfig.json'];
+    let tsconfigPath: string | undefined;
+    for (const candidate of candidates) {
+      const absolutePath = path.join(this.projectPath, candidate);
+      if (await fs.pathExists(absolutePath)) {
+        tsconfigPath = absolutePath;
+        break;
+      }
+    }
+
+    if (!tsconfigPath) {
+      logger.warning('No tsconfig found — skipping TypeScript strict mode');
+      return;
+    }
+
+    const tsconfig = await fs.readFile(tsconfigPath, 'utf-8');
+    if (/"strict"\s*:\s*true/.test(tsconfig)) {
+      return;
+    }
+
+    let patched = tsconfig;
+    if (/"strict"\s*:\s*false/.test(tsconfig)) {
+      patched = tsconfig.replace(/"strict"\s*:\s*false/, '"strict": true');
+    } else {
+      const compilerOptions = /"compilerOptions"\s*:\s*\{/.exec(tsconfig);
+      if (!compilerOptions) {
+        logger.warning(
+          `No compilerOptions found in ${path.basename(
+            tsconfigPath
+          )} — skipping TypeScript strict mode`
+        );
+        return;
+      }
+      const insertAt = compilerOptions.index + compilerOptions[0].length;
+      patched = `${tsconfig.slice(0, insertAt)}\n    "strict": true,${tsconfig.slice(
+        insertAt
+      )}`;
+    }
+
+    if (patched === tsconfig) {
+      return;
+    }
+
+    await fs.writeFile(tsconfigPath, patched);
+    logger.info('Enabled TypeScript strict mode');
+  }
+
+  /**
    * Feature configurations with package dependencies and file contents
    */
   private getFeatureConfigs(): Record<string, FeatureConfig> {
