@@ -10,6 +10,7 @@ import {
   applyManagedBlock,
   collectProjectFacts,
   createProjectSnapshot,
+  describeLintScript,
   generateAgentsDocument,
   generateAgentsManagedContent,
   hasManagedBlock,
@@ -207,6 +208,20 @@ async function factsFor(projectPath: string) {
   return collectProjectFacts(snapshot);
 }
 
+/**
+ * Replace the `lint` script, the way a create-vite Oxlint template differs
+ * from its ESLint variant.
+ */
+async function setLintScript(
+  projectPath: string,
+  command: string
+): Promise<void> {
+  const packageJsonPath = path.join(projectPath, 'package.json');
+  const packageJson = await fs.readJson(packageJsonPath);
+  packageJson.scripts = { ...(packageJson.scripts ?? {}), lint: command };
+  await fs.writeJson(packageJsonPath, packageJson, { spaces: 2 });
+}
+
 async function agentsDocumentFor(projectPath: string) {
   return generateAgentsDocument(await factsFor(projectPath));
 }
@@ -326,6 +341,40 @@ describe('AGENTS.md content generation', () => {
     expect(content).toContain('`pnpm build`');
     expect(content).toContain('`pnpm install`');
     expect(content).not.toContain('`npm run dev`');
+  });
+
+  it('names the linter the lint script actually runs', async () => {
+    const oxlintPath = path.join(tempDir, 'lint-oxlint');
+    await scaffoldSimpleProject(oxlintPath);
+    await setLintScript(oxlintPath, 'oxlint');
+    const oxlint = generateAgentsManagedContent(await factsFor(oxlintPath));
+    expect(oxlint).toContain('`npm run lint` — run oxlint');
+    expect(oxlint).not.toContain('run ESLint');
+
+    const eslintPath = path.join(tempDir, 'lint-eslint');
+    await scaffoldSimpleProject(eslintPath);
+    const eslint = generateAgentsManagedContent(await factsFor(eslintPath));
+    expect(eslint).toContain('`npm run lint` — run ESLint');
+
+    const otherPath = path.join(tempDir, 'lint-other');
+    await scaffoldSimpleProject(otherPath);
+    await setLintScript(otherPath, 'biome check');
+    const other = generateAgentsManagedContent(await factsFor(otherPath));
+    expect(other).toContain('`npm run lint` — run the linter');
+    expect(other).not.toContain('run ESLint');
+    expect(other).not.toContain('run oxlint');
+  });
+});
+
+describe('lint script description', () => {
+  it('picks the linter from the command and stays neutral otherwise', () => {
+    expect(describeLintScript('oxlint')).toBe('run oxlint');
+    expect(describeLintScript('oxlint --deny-warnings')).toBe('run oxlint');
+    expect(describeLintScript('eslint .')).toBe('run ESLint');
+    expect(describeLintScript('eslint . --max-warnings 0')).toBe('run ESLint');
+    expect(describeLintScript('oxlint && eslint .')).toBe('run oxlint');
+    expect(describeLintScript('biome check')).toBe('run the linter');
+    expect(describeLintScript('')).toBe('run the linter');
   });
 });
 
@@ -743,6 +792,39 @@ describe('AGENTS.md auto-refresh', () => {
       (file) => file.path === AGENTS_PATH
     );
     expect(agentsModify?.after).toBe(after);
+  });
+
+  it('refreshes the lint description when the project switches linters', async () => {
+    const projectPath = path.join(tempDir, 'refresh-lint');
+    await scaffoldSimpleProject(projectPath);
+    const seeded = await seedAgentsFile(projectPath);
+    expect(seeded).toContain('`npm run lint` — run ESLint');
+
+    // The project now runs Oxlint, like create-vite's default React template.
+    await setLintScript(projectPath, 'oxlint');
+
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'zustand',
+      yes: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    expect(result.status).toBe('applied');
+    const after = await fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8');
+    expect(after).toContain('`npm run lint` — run oxlint');
+    expect(after).not.toContain('run ESLint');
+    expect(after.startsWith('# My notes')).toBe(true);
+
+    const plan = result.plan;
+    if (!plan) {
+      throw new Error('expected a plan result');
+    }
+    const preview = buildPreviewLines(plan).join('\n');
+    // The diff legitimately shows the old line as removed, so only assert the
+    // new description is present.
+    expect(preview).toContain('run oxlint');
   });
 
   it('describes the router in AGENTS.md when react-router is added', async () => {
