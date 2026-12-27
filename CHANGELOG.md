@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- `zod` upgraded from `^3.22.4` to `^4.6.7`, which fixes GHSA-mrhx-c7xc-m3w5 (memory exhaustion while validating oversized constrained collections). `npm audit --omit=dev` now reports zero vulnerabilities. Validation rules, exit codes, and user-facing messages are unchanged: the Zod 4 defaults that changed are pinned with explicit error maps (`invalid_string` → `invalid_format` is internal only, and `devboiler add -p bun` still prints `Invalid enum value. Expected 'npm' | 'pnpm' | 'yarn', received 'bun'`), and `validateProjectName` reads `issues` instead of the removed `errors` accessor.
+- `npm audit fix` (no `--force`) updated the vulnerable transitive dev dependencies `brace-expansion` 2.1.8 / 1.1.22, `js-yaml` 4.3.3, and `semver` 7.8.6.
+- Added `SECURITY.md`, which points at GitHub private vulnerability reporting for the repository instead of public issues.
+
+### Changed
+- CI and E2E workflows now use `actions/checkout@v7` and `actions/setup-node@v7`.
+- Known, deliberately deferred: `npm audit` still reports 11 dev-only advisories that need breaking upgrades — `vitest` 3 → 5 (`tinypool`, `@vitest/mocker`), `rimraf` 5 → 6 (`glob`, `minimatch`), and `@typescript-eslint/*` 7 → 8 (`minimatch`). Production dependencies are clean.
+
 ## [1.3.0] - 2026-12-27
 
 ### Changed
