@@ -122,19 +122,17 @@ The generated block is built from what the project actually contains (during `ad
 
 ## What devboiler will not do
 
-Each row names where the behaviour is enforced or tested, so you can check it yourself.
+- **Install packages you did not ask for.** Installs cover the template's own dependencies plus the features you select — nothing else.
+- **Write files before showing you the plan in `add`.** The preview comes first, and `--dry-run` stops after it: nothing is written or installed.
+- **Overwrite the example files it would create.** The Zustand store and the router file are only created when they are missing; an existing target is refused and the run rolls back.
+- **Change your own text in the AI files.** Only the text between the `<!-- devboiler:begin -->` and `<!-- devboiler:end -->` markers is generated; everything outside them is yours. A file with broken markers is left byte-identical.
+- **Edit a config it cannot parse.** A `vite.config.ts` without a plain `plugins: [...]` array is skipped and the lines to add are printed; an ESLint config without `export default`, or one that already has an `eslint.config.base.*`, is left alone.
+- **Restore `node_modules` after a failed run.** A rollback restores the files it changed (including `package.json` and the lockfiles) and deletes the files the run created, then prints that `node_modules` may need a re-install.
+- **Run a git command that changes your repository.** The only git commands it runs are `git --version`, `git rev-parse --is-inside-work-tree` and `git status --porcelain` — none of them change anything: there is no commit, checkout, reset or push.
+- **Send your code or usage data anywhere.** There is no HTTP client and no telemetry; network traffic comes only from the package-manager processes it spawns.
+- **Install anything globally.** `create` runs `create-vite` through npx, `pnpm dlx` or `yarn dlx`, and `add` runs your project's package manager inside the project.
 
-| It will not… | Enforced or tested by |
-| --- | --- |
-| install a package outside the template's dependencies and the features you select | Package installs come from `FeatureService` (`getFeatureConfigs()` plus the ESLint fallback inside `addEslintPrettier()`) in `create`, and from `plan.packages` in `add`, which each feature's `plan()` builds (`src/features/apply.ts`). The plans are asserted in `src/features/features.test.ts`. |
-| write files before showing you the plan in `add` | `runAdd()` prints `buildPreviewLines(plan)` before calling `applyPlan()`, and `--dry-run` returns before applying (`src/features/runAdd.ts`). Tests: “previews the plan with --dry-run and writes nothing”, “--dry-run writes nothing and neither installs nor records packages”. |
-| overwrite the example files it would create | The Zustand store and the router file are only planned when missing (`src/features/zustand.ts`, `src/features/react-router.ts`), and `applyPlan()` refuses an existing create target (“Refusing to overwrite existing file”). Tests: “does not plan an existing store file again”, “refuses to overwrite a file created after planning and rolls back”. |
-| change text outside its markers in the AI files | `applyManagedBlock()` replaces only the region between the markers, appends to files without markers, and returns broken-marker files byte-identical (`src/services/aiRules.ts`). Tests: “replaces only the text between the markers, leaving user text intact”, “appends a block to a file without markers and never rewrites it”, “returns the file byte-identical and reports skipped”, “preserves edited overview text across add ai-rules, then reports no diff”. |
-| edit a config it cannot parse | A `vite.config.ts` without a plain `plugins: [...]` array is skipped and the lines to add are printed (`src/features/tailwind.ts`); an ESLint config without `export default`, or one that already has an `eslint.config.base.*`, is left alone (`src/features/eslint-prettier.ts`). Tests: “skips the Vite edit and prints manual steps when the config shape is unexpected”, “leaves a config without "export default" untouched and explains why”, “only prints instructions when no ESLint flat config exists”. |
-| restore `node_modules` after a failed run | It does not. Rollback restores files (including `package.json` and lockfiles) and deletes files the run created, then prints `package.json and lockfiles were restored; node_modules may need a re-install.` (`src/features/apply.ts`, `src/commands/add.ts`). |
-| run a git command that changes the repository | The only git calls in `src/` are `git rev-parse --is-inside-work-tree` and `git status --porcelain` (`src/features/project.ts`); there is no commit, checkout, reset or push anywhere in `src/`. |
-| send code or usage data anywhere | `src/` contains no HTTP client and no telemetry code; network traffic comes only from the package-manager processes it spawns (`npx`/`dlx`, installs, `npm view` for `--skip-install`). |
-| install anything globally | `create` runs `create-vite` through npx, `pnpm dlx` or `yarn dlx` (`src/services/ViteService.ts`), and `add` runs the project's package manager inside the project (`src/services/PackageManagerService.ts`). |
+Each of these, with the function that enforces it and the tests that cover it, is listed in [IMPLEMENTATION.md](IMPLEMENTATION.md#limits-and-where-they-are-enforced).
 
 ## Commands and flags
 
