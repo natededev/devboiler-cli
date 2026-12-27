@@ -1,6 +1,6 @@
 # DevBoiler CLI — Core Architecture & Command Manifest 📘
 
-This document is the source of truth for the internal mechanics, command patterns, and system lifecycle requirements of the DevBoiler CLI project toolchain. It reflects the code as of v1.0.4.
+This document is the source of truth for the internal mechanics, command patterns, and system lifecycle requirements of the DevBoiler CLI project toolchain. It reflects the code as of v1.1.0.
 
 ---
 
@@ -51,6 +51,21 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
 - **Flags:** `--add-tailwind`, `--add-zustand`, `--add-react-router`, `--add-eslint-prettier`, `--skip-install`, `--yes`/`-y`, `-p, --package-manager <npm|pnpm|yarn>`. There is no `--template` option.
 - **Rollback:** any thrown error sweeps the target directory before exit; SIGINT/SIGTERM get the same treatment (tracked child processes are terminated first), exiting with code 130.
 
+### `devboiler add <feature>`
+
+**Description:** Layers a single feature onto an existing Vite + React + TypeScript project, safely.
+
+- **Project gate:** the current folder must contain a readable `package.json` listing `react` and `vite` (dependencies or devDependencies); anything else exits 1 with "Run this inside a Vite + React project".
+- **Package manager:** detected from `package-lock.json`, then `pnpm-lock.yaml`, then `yarn.lock`, falling back to npm. `-p, --package-manager` overrides the detection and is validated by `packageManagerSchema`.
+- **Feature registry:** `tailwind`, `zustand`, `react-router`, `eslint-prettier`. A missing or unknown id prints the registry and exits 1.
+- **plan() then apply():** every feature exposes `detect(project)` and `plan(project)`. `plan()` is read-only and returns `packages` (with a `dev` flag), `creates` (path + content), `modifies` (path + before + after), and `notes` (manual steps). The preview is built entirely from that plan.
+- **Preview:** packages grouped by dependencies/devDependencies, files to create, and a line-level unified diff for every modified file (`src/features/diff.ts`). `--dry-run` exits 0 after the preview without writing or installing.
+- **Confirmation:** "Apply these changes? (y/N)" defaults to No; `--yes` / `-y` skips it. Inside a git repository with uncommitted changes, the CLI warns and asks first (default No); `--force` or `--yes` skips that question. Outside a git repository it warns that changes cannot be undone via git.
+- **Already present:** `detect()` checks package.json entries, the Vite plugin, and generated files; a present feature prints a concrete reason and exits 0 without changes.
+- **Transactional apply:** `FileTransaction` snapshots every planned file plus `package.json` and the lockfiles before the first write. Any failure (including the install) restores the snapshots, deletes files the run created (and prunes empty directories), then exits 1. SIGINT/SIGTERM do the same and exit 130.
+- **Conservative edits:** Tailwind skips `vite.config.ts` when the `plugins: [...]` shape is not recognized and prints the exact lines; ESLint configs without `export default` are never rewritten; `react-router` never touches `App.tsx` or `main.tsx`; an existing file is never overwritten.
+- **`--skip-install`:** packages are not installed; their latest versions are resolved via `npm view` and recorded in the correct package.json section, matching the create flow.
+
 ---
 
 ## 3. Core Service Engine Specifications
@@ -73,3 +88,21 @@ The dynamic injection processor. Instead of overriding files blindly, it layers 
 ### `PackageManagerService.ts`
 
 Spawns package manager commands with `stdio: 'inherit'` (and shell mode on Windows), registering every child in the tracked-children registry so interrupts terminate the whole tree: `install(cwd)` for dependency installation, and `addPackages(packages, cwd, dev)` for feature adds (`npm install [-D]` / `pnpm add [-D]` / `yarn add [-D]`). When `--skip-install` is active, `FeatureService.installOrRecord()` replaces installs with registry lookups (`npm view <pkg> version`) that record `^<version>` entries in package.json.
+
+### Feature registry (`src/features/`)
+
+The `add` command's planning layer. Nothing here writes to disk until `apply.ts` runs.
+
+- **`types.ts`** — `FeaturePlan` (packages / creates / modifies / notes), `FeatureDefinition` (`id`, `label`, `summary`, `detect()`, `plan()`), `ProjectContext` (root, package manager, parsed + raw package.json).
+- **`project.ts`** — lockfile-based package manager detection, the Vite + React gate, entry-stylesheet discovery (`src/main.tsx` imports first, then an existing `src/index.css`), and git probes (`rev-parse`, `status --porcelain`).
+- **`tailwind.ts`** — plans the two dev packages, a `plugins: [...]` patch for `vite.config.ts`, and a prepended `@import "tailwindcss";`; skips unrecognized configs and emits manual steps.
+- **`zustand.ts`** — plans the runtime package and `src/store/counterStore.ts` when missing.
+- **`react-router.ts`** — plans `react-router-dom` and a standalone `src/router.tsx`; prints the two imports needed to mount it and never edits `App.tsx` / `main.tsx`.
+- **`eslint-prettier.ts`** — plans the two dev packages, `.prettierrc`, the `format` script, and a Prettier wrapper around an existing flat config (original preserved as `eslint.config.base.<ext>`); unreadable configs are left alone with instructions.
+- **`diff.ts`** — LCS line diff with unified hunk headers and chalk colors.
+- **`apply.ts`** — `FileTransaction` (snapshots, rollback, commit) and `applyPlan()` (creates → modifies → install/record, rollback on error); the installer and recorder are injectable for tests.
+- **`runAdd.ts`** — the testable orchestration used by the command: project gate, git safety, presence check, preview, confirmation, apply. It never calls `process.exit`.
+
+### `snippets.ts` / `dependencyRecorder.ts`
+
+Shared generators (`addImportToSource`, Tailwind CSS import, counter store, Prettier config, ESLint configs) and the `--skip-install` version recorder (`resolveLatestVersion`, `recordPackageVersions`, `addFormatScript`) extracted from `FeatureService`. `FeatureService` delegates to them, so the `create` output is byte-identical to v1.0.x, and `add` reuses the same strings.

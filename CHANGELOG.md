@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-27
+
+### Added
+- `devboiler add <feature>` for existing Vite + React + TypeScript projects, with `tailwind`, `zustand`, `react-router`, and `eslint-prettier` features.
+- Two-step flow: `plan()` reads the project and returns packages to install plus files to create/modify (with before/after contents); `apply()` performs the plan. The preview is generated from that plan.
+- Colored unified diffs and package/file lists before anything is written, with an `Apply these changes? (y/N)` confirmation (default No).
+- `--dry-run` (preview only, writes and installs nothing), `--yes` / `-y` (skip confirmation), `-p, --package-manager` (override lockfile detection), `--skip-install` (record latest package versions instead of installing), and `--force` (skip the uncommitted-changes question).
+- Project detection: the current folder must contain a `package.json` listing `react` and `vite`; the package manager is read from `package-lock.json`, `pnpm-lock.yaml`, or `yarn.lock`, falling back to npm.
+- Git safety: uncommitted changes trigger a warning and a default-No confirmation; outside a git repository the CLI warns once that changes cannot be undone with git.
+- Already-present detection per feature (package in `package.json`, plugin in `vite.config.ts`, or the generated file already exists) so a repeated run is a no-op that exits 0.
+- Transactional apply: original file contents (including `package.json` and lockfiles) are kept in memory; any failure restores them, deletes files the run created, and exits 1. Ctrl+C/SIGTERM rolls back the same way and exits 130.
+- Feature registry under `src/features/` (`detect()` / `plan()` per feature) plus 33 offline Vitest cases covering plans, detection, dry-run, and rollback.
+- The E2E smoke test now runs a second scenario: `create base --yes`, verify `add tailwind --dry-run` writes nothing, `add tailwind --yes`, `add zustand --yes`, then `npm run build` and `npm run lint`.
+
+### Changed
+- Shared string generators and the `--skip-install` version recorder moved into `src/services/snippets.ts` and `src/services/dependencyRecorder.ts`; `FeatureService` delegates to them, so `devboiler create` output is unchanged.
+- `README.md` documents the new command, feature table, and flags; `MANIFEST.md` and `IMPLEMENTATION.md` describe the feature registry and transaction model.
+
 ## [Unreleased]
 
 ### Added

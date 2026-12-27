@@ -1,14 +1,23 @@
 import fs from 'fs-extra';
 import path from 'path';
-import { exec } from 'node:child_process';
-import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { logger } from '../utils/index.js';
 import { PackageManagerService } from './PackageManagerService.js';
+import {
+  addImportToSource,
+  getCounterStore as counterStoreSnippet,
+  getEslintFlatConfig as eslintFlatConfigSnippet,
+  getPrettierConfig as prettierConfigSnippet,
+  getPrettierMergedEslintConfig as prettierMergedEslintConfigSnippet,
+  getTailwindCss as tailwindCssSnippet,
+} from './snippets.js';
+import {
+  addFormatScript as addFormatScriptToPackageJson,
+  recordPackageVersions as recordPackageVersionsInProject,
+  resolveLatestVersion as resolvePackageLatestVersion,
+} from './dependencyRecorder.js';
 import type { PackageManager, FeatureFlags } from '../types/index.js';
-
-const execAsync = promisify(exec);
 
 /**
  * Feature configuration for progressive enhancement.
@@ -333,18 +342,10 @@ export class FeatureService {
   /**
    * Insert an import statement after the last existing import in a TypeScript
    * source string. Falls back to prepending when no imports exist.
+   * (Implementation shared with the `add` command.)
    */
   private addImportToTsx(config: string, importStatement: string): string {
-    const lastImportIndex = config.lastIndexOf('import ');
-    if (lastImportIndex === -1) {
-      return importStatement + config;
-    }
-    const afterImportEnd = config.indexOf('\n', lastImportIndex);
-    return (
-      config.slice(0, afterImportEnd + 1) +
-      importStatement +
-      config.slice(afterImportEnd + 1)
-    );
+    return addImportToSource(config, importStatement);
   }
 
   /**
@@ -512,25 +513,14 @@ export class FeatureService {
       return;
     }
 
-    const section = dev ? 'devDependencies' : 'dependencies';
-    logger.info(
-      `Recording latest versions without installing (${section}): ${packages.join(', ')}`
+    // Recording is shared with `devboiler add --skip-install`; the resolver
+    // stays routed through this instance so tests can stub the registry call.
+    await recordPackageVersionsInProject(
+      this.projectPath,
+      packages,
+      dev,
+      (pkg) => this.resolveLatestVersion(pkg)
     );
-
-    const packageJsonPath = path.join(this.projectPath, 'package.json');
-    const packageJson: Record<string, unknown> = await fs.readJson(
-      packageJsonPath
-    );
-    const versions: Record<string, string> = {
-      ...((packageJson[section] as Record<string, string> | undefined) ?? {}),
-    };
-
-    for (const pkg of packages) {
-      versions[pkg] = await this.resolveLatestVersion(pkg);
-    }
-
-    packageJson[section] = versions;
-    await fs.writeJson(packageJsonPath, packageJson, { spaces: 2 });
   }
 
   /**
@@ -539,18 +529,7 @@ export class FeatureService {
    * install but package.json still has to list accurate versions.
    */
   private async resolveLatestVersion(pkg: string): Promise<string> {
-    try {
-      const { stdout } = await execAsync(`npm view ${pkg} version`);
-      const version = stdout.trim().split('\n')[0]?.trim();
-      if (!version) {
-        throw new Error(`npm view ${pkg} version returned no output`);
-      }
-      return `^${version}`;
-    } catch {
-      throw new Error(
-        `Could not resolve the latest version of "${pkg}" from the npm registry (required because --skip-install records package versions). Check your connection or re-run without --skip-install.`
-      );
-    }
+    return resolvePackageLatestVersion(pkg);
   }
 
   /**
@@ -559,28 +538,7 @@ export class FeatureService {
    * backed by an actual script. No-op when the script already exists.
    */
   private async addFormatScript(): Promise<void> {
-    const packageJsonPath = path.join(this.projectPath, 'package.json');
-    if (!(await fs.pathExists(packageJsonPath))) {
-      logger.warning('package.json not found — skipping format script');
-      return;
-    }
-
-    const packageJson: Record<string, unknown> = await fs.readJson(
-      packageJsonPath
-    );
-    const scripts = (packageJson.scripts ?? {}) as Record<string, string>;
-
-    if (scripts.format) {
-      return;
-    }
-
-    packageJson.scripts = {
-      ...scripts,
-      format: 'prettier --write .',
-    };
-
-    await fs.writeJson(packageJsonPath, packageJson, { spaces: 2 });
-    logger.info('Added "format" script to package.json');
+    await addFormatScriptToPackageJson(this.projectPath);
   }
 
   // ==================== Snippet Generators ====================
@@ -792,27 +750,11 @@ export default App;
   }
 
   private getTailwindCss(): string {
-    return `@import "tailwindcss";
-`;
+    return tailwindCssSnippet();
   }
 
   private getCounterStore(): string {
-    return `import { create } from 'zustand';
-
-interface CounterStore {
-  count: number;
-  increment: () => void;
-  decrement: () => void;
-  reset: () => void;
-}
-
-export const useCounterStore = create<CounterStore>((set) => ({
-  count: 0,
-  increment: () => set((state) => ({ count: state.count + 1 })),
-  decrement: () => set((state) => ({ count: state.count - 1 })),
-  reset: () => set({ count: 0 }),
-}));
-`;
+    return counterStoreSnippet();
   }
 
   /**
@@ -1035,14 +977,7 @@ export default App;
    * eslint-config-prettier appended, so Prettier handles formatting.
    */
   private getPrettierMergedEslintConfig(): string {
-    return `import baseConfig from './eslint.config.base.js'
-import eslintConfigPrettier from 'eslint-config-prettier'
-
-export default [
-  ...(Array.isArray(baseConfig) ? baseConfig : [baseConfig]),
-  eslintConfigPrettier,
-]
-`;
+    return prettierMergedEslintConfigSnippet();
   }
 
   /**
@@ -1051,46 +986,11 @@ export default [
    * when the scaffolded template shipped without an eslint.config.js.
    */
   private getEslintFlatConfig(): string {
-    return `import js from '@eslint/js'
-import globals from 'globals'
-import reactHooks from 'eslint-plugin-react-hooks'
-import reactRefresh from 'eslint-plugin-react-refresh'
-import tseslint from 'typescript-eslint'
-import { defineConfig, globalIgnores } from 'eslint/config'
-import eslintConfigPrettier from 'eslint-config-prettier'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      js.configs.recommended,
-      tseslint.configs.recommended,
-      reactHooks.configs.flat.recommended,
-      reactRefresh.configs.vite,
-    ],
-    languageOptions: {
-      globals: globals.browser,
-    },
-  },
-  eslintConfigPrettier,
-])
-`;
+    return eslintFlatConfigSnippet();
   }
 
   private getPrettierConfig(): string {
-    return `{
-  "semi": true,
-  "trailingComma": "es5",
-  "singleQuote": true,
-  "printWidth": 80,
-  "tabWidth": 2,
-  "useTabs": false,
-  "bracketSpacing": true,
-  "arrowParens": "always",
-  "endOfLine": "lf"
-}
-`;
+    return prettierConfigSnippet();
   }
 
 }
