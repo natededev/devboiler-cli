@@ -135,9 +135,9 @@ Every run generates `AGENTS.md` — the shared instruction file — with a place
 
 ## ✅ Requirements
 
-- Node.js `>= 22.12.0` — Node 18 and 20 are end-of-life and no longer supported. The CLI prints an upgrade message and exits non-zero on older releases.
+- Node.js `>= 22.18.0` — Node 18 and 20 are end-of-life, and the pinned `create-vite` 9.x release needs Node 22.18 or newer. The CLI prints an upgrade message and exits non-zero on older releases.
 - A supported package manager: npm (bundled with Node.js), pnpm, or yarn (Yarn 1 scaffolds through npx because its versioned `yarn create` cannot run a pinned release)
-- Network access — scaffolding runs a pinned `create-vite` release (set `DEVBOILER_CREATE_VITE` to test another version, e.g. `latest`) and installs packages from the npm registry. Generated projects also pin `typescript-eslint` to a release that installs cleanly on Node 22.12.0.
+- Network access — scaffolding runs the pinned `create-vite` 9.4.2 release (set `DEVBOILER_CREATE_VITE` to test another version, e.g. `latest`) and installs packages from the npm registry.
 - Optional: git — recommended for version control and reported by `devboiler doctor`
 
 ---
@@ -181,7 +181,7 @@ Verify your local machine environment is fully compatible and optimized before r
 npx devboiler doctor
 ```
 
-Only Node.js (`>= 22.12.0`) and npm are required. git, pnpm, and yarn are reported as optional — missing tools show up as warnings together with their install URL.
+Only Node.js (`>= 22.18.0`) and npm are required. git, pnpm, and yarn are reported as optional — missing tools show up as warnings together with their install URL.
 
 ---
 
@@ -259,7 +259,7 @@ npm run test:watch  # unit tests in watch mode
 npm run test:e2e    # full smoke test: build → npm pack → install the tarball → scaffold with every feature → build + lint the generated app (needs network)
 ```
 
-CI runs the first three checks on Node 22.12.0, 22, and 24 (ubuntu-latest) plus Node 22 on windows-latest and macos-latest for every push to and pull request against `main`. The E2E smoke test runs on pull requests to `main` and weekly on Mondays as two jobs — one against the pinned `create-vite` release and one against `create-vite@latest` — catching upstream drift early.
+CI runs the first three checks on Node 22.18.0, 22, 24, and 26 (ubuntu-latest) plus Node 24 on windows-latest and macos-latest for every push to and pull request against `main`. The E2E smoke test runs on pull requests to `main` and weekly on Mondays as two jobs — one against the pinned `create-vite` release and one against `create-vite@latest` — catching upstream drift early.
 
 ---
 

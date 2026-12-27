@@ -4,7 +4,7 @@ Thanks for your interest in improving DevBoiler!
 
 ## Getting started
 
-- Node.js >= 22.12.0 (22 and 24 are the supported lines; Node 18 and 20 are end-of-life)
+- Node.js >= 22.18.0 (22, 24, and 26 are the supported lines; Node 18 and 20 are end-of-life)
 - npm >= 9
 
 ```bash
@@ -41,7 +41,7 @@ npm ci
 3. Run `npm run build`, `npm run typecheck`, `npm run lint`, and `npm test` locally — all must pass.
 4. If your change touches scaffolding output or the create flow, also run `npm run test:e2e`.
 5. Update `CHANGELOG.md` under `[Unreleased]` (do not bump the version yourself).
-6. Open a pull request against `main`. CI runs on Node 22.12.0, 22, and 24 (ubuntu-latest) plus Node 22 (windows-latest and macos-latest); the E2E workflow runs on PRs to `main` and every Monday as two jobs — pinned and latest `create-vite`.
+6. Open a pull request against `main`. CI runs on Node 22.18.0, 22, 24, and 26 (ubuntu-latest) plus Node 24 (windows-latest and macos-latest); the E2E workflow runs on PRs to `main` and every Monday as two jobs — pinned and latest `create-vite`.
 
 ## Commit style
 

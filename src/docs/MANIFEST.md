@@ -32,7 +32,7 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
 - **Evaluated System Layers:**
   | Metric | Requirement | Failure Action |
   |---|---|---|
-  | Node.js runtime | `>= 22.12.0` | Mandatory. Triggers hard error if unmet. |
+  | Node.js runtime | `>= 22.18.0` | Mandatory. Triggers hard error if unmet. |
   | Git installation | Globally discoverable | Optional (`create` never needs git). Soft warning with install URL. |
   | `npm` binary | Globally discoverable | Mandatory. Triggers hard error if unmet. |
   | `pnpm` binary | Optional | Soft warning with install URL. |

@@ -17,14 +17,15 @@ import type { PackageManager } from '../types/index.js';
  * create-vite release DevBoiler scaffolds with.
  *
  * Pinned deliberately: `create-vite@latest` moves under our feet and has
- * broken the generated project more than once. This is the newest release line
- * that passes the unit tests and the E2E smoke test. Bump it only after running
- * `npm test` and `npm run test:e2e` against the candidate.
+ * broken the generated project more than once. 9.4.2 is the release line this
+ * branch is validated against (React 19 + Vite 8 templates, ESLint 10 when
+ * `--eslint` is passed). Bump it only after running `npm test` and
+ * `npm run test:e2e` against the candidate.
  *
  * Override for testing with the DEVBOILER_CREATE_VITE environment variable
  * (any dist-tag or version, e.g. `latest`).
  */
-export const PINNED_CREATE_VITE_VERSION = '8.3.0';
+export const PINNED_CREATE_VITE_VERSION = '9.4.2';
 
 /**
  * The create-vite selector to use: DEVBOILER_CREATE_VITE when set, otherwise

@@ -1,11 +1,11 @@
 /**
  * Node.js version support.
  *
- * create-vite requires `^20.19.0 || >=22.12.0`, Node 18 and 20 are end of
- * life, and the monthly maintenance lines are 22 and 24. DevBoiler therefore
- * supports Node.js >= 22.12.0 and refuses to run anywhere else.
+ * Node 18 and 20 are end of life, and the pinned create-vite 9.x release
+ * depends on `hashery`, whose engine range is `>=22.18`. DevBoiler therefore
+ * supports Node.js >= 22.18.0 and refuses to run anywhere else.
  */
-export const MINIMUM_NODE_VERSION = '22.12.0';
+export const MINIMUM_NODE_VERSION = '22.18.0';
 
 export interface ParsedNodeVersion {
   major: number;
@@ -14,7 +14,7 @@ export interface ParsedNodeVersion {
 }
 
 /**
- * Parse a `process.version`-style string ("v22.12.0" or "22.12.0").
+ * Parse a `process.version`-style string ("v22.18.0" or "22.18.0").
  * Returns null when the string cannot be understood.
  */
 export function parseNodeVersion(version: string): ParsedNodeVersion | null {
@@ -49,7 +49,7 @@ export function compareNodeVersions(
 }
 
 /**
- * Whether a Node.js version satisfies the supported baseline (>= 22.12.0).
+ * Whether a Node.js version satisfies the supported baseline (>= 22.18.0).
  */
 export function isSupportedNodeVersion(
   version: string,

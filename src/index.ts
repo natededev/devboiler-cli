@@ -21,7 +21,8 @@ const packageJson = JSON.parse(
  */
 function main(): void {
   // Fail fast (and clearly) on a Node.js version the stack no longer supports:
-  // create-vite needs ^20.19.0 || >=22.12.0, and Node 18/20 are end of life.
+  // the pinned create-vite 9.x release needs Node >= 22.18 (via `hashery`),
+  // and Node 18/20 are end of life.
   if (!isSupportedNodeVersion(process.versions.node)) {
     console.error(chalk.red(unsupportedNodeMessage(process.versions.node)));
     process.exit(1);

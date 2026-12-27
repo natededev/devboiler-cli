@@ -47,17 +47,6 @@ const SVG_PATH = join(
 );
 
 /**
- * Last `typescript-eslint` minor whose `@typescript-eslint/visitor-keys`
- * still depends on `eslint-visitor-keys@^4`. Version 8.56+ pulls
- * `eslint-visitor-keys@5`, which declares `^20.19.0 || ^22.13.0 || >=24`;
- * Yarn 1 hard-fails the install on our Node 22.12.0 floor.
- *
- * Pinning this in generated projects keeps npm, pnpm, and yarn installs clean
- * on every supported Node version without raising the floor.
- */
-export const PINNED_TYPESCRIPT_ESLINT_VERSION = '8.55.0';
-
-/**
  * Service for adding features to a scaffolded Vite project
  * Handles Tailwind CSS, Zustand, React Router, and ESLint/Prettier
  * Also provides base template cleanup for a zero-bloat starting point
@@ -302,49 +291,6 @@ export class FeatureService {
 
     await fs.writeFile(tsconfigPath, patched);
     logger.info('Enabled TypeScript strict mode');
-  }
-
-  /**
-   * Keep the template's tooling installable on the supported Node floor.
-   *
-   * create-vite's react-ts template lists `typescript-eslint` with a caret
-   * range, so a fresh scaffold resolves 8.56+ and its visitor-keys dependency
-   * pulls `eslint-visitor-keys@5` (Node ^20.19 || ^22.13 || >=24). Yarn 1
-   * treats that as a hard install failure on Node 22.12. Pin the last
-   * compatible 8.x minor for ESLint 9 templates; leave other majors alone.
-   */
-  async pinNodeCompatibleTooling(): Promise<void> {
-    const packageJsonPath = path.join(this.projectPath, 'package.json');
-    if (!(await fs.pathExists(packageJsonPath))) {
-      return;
-    }
-
-    const packageJson = (await fs.readJson(packageJsonPath)) as {
-      devDependencies?: Record<string, string>;
-    };
-    const devDependencies = packageJson.devDependencies;
-    const current = devDependencies?.['typescript-eslint'];
-    const eslint = devDependencies?.eslint;
-    if (!devDependencies || typeof current !== 'string') {
-      return;
-    }
-    // 8.55 peers ESLint 8/9 only. ESLint 10 templates (create-vite 9) keep
-    // their own typescript-eslint 8.x, which supports ESLint 10.
-    if (typeof eslint !== 'string' || !/^[\^~]?9\./.test(eslint)) {
-      return;
-    }
-    if (!/^[\^~]?8\./.test(current)) {
-      return;
-    }
-    if (current === PINNED_TYPESCRIPT_ESLINT_VERSION) {
-      return;
-    }
-
-    devDependencies['typescript-eslint'] = PINNED_TYPESCRIPT_ESLINT_VERSION;
-    await fs.writeJson(packageJsonPath, packageJson, { spaces: 2 });
-    logger.info(
-      `Pinned typescript-eslint to ${PINNED_TYPESCRIPT_ESLINT_VERSION} for Node 22.12 compatibility`
-    );
   }
 
   /**

@@ -152,7 +152,6 @@ Step 2: Configuring project
   → FeatureService.cleanupBaseTemplate()        (purge demo content + rebrand)
   → FeatureService.configurePathAliases()       (@/ import alias)
   → FeatureService.enableStrictMode()           (TypeScript strict mode)
-  → FeatureService.pinNodeCompatibleTooling()   (typescript-eslint 8.55.0)
 
 Step 3: Adding features (printed only when at least one feature is enabled)
   → FeatureService.addTailwind()                (if --add-tailwind)
@@ -177,7 +176,7 @@ If any step throws (a spawned command exits non-zero or a file operation fails),
 
 ## ViteService (`src/services/ViteService.ts`)
 
-Scaffolds the base project by spawning a pinned `create-vite` release directly, bypassing the `npm create` wrapper (whose install/dev-server prompts can hang the CLI). `PINNED_CREATE_VITE_VERSION` is the newest release line whose generated project installs cleanly with npm, pnpm, and Yarn 1 on the supported Node floor (create-vite 9 pulls ESLint 10 and `hashery`, which require Node >= 22.13/22.18); `DEVBOILER_CREATE_VITE` overrides it (any version or dist-tag) for testing. Every scaffold logs the exact selector (`Scaffolding with create-vite@<version>`).
+Scaffolds the base project by spawning a pinned `create-vite` release directly, bypassing the `npm create` wrapper (whose install/dev-server prompts can hang the CLI). `PINNED_CREATE_VITE_VERSION` is `9.4.2` — the React 19 + Vite 8 template line (ESLint 10 when `--eslint` is passed) that installs cleanly with npm, pnpm, and Yarn 1 on the Node >= 22.18.0 floor required by its `hashery` dependency; `DEVBOILER_CREATE_VITE` overrides it (any version or dist-tag) for testing. Every scaffold logs the exact selector (`Scaffolding with create-vite@<version>`).
 
 | Package manager | Command |
 |-----------------|---------|
@@ -209,10 +208,6 @@ The core service for everything that happens after scaffolding. Snippet generati
 ### `enableStrictMode()`
 - Ensures `"strict": true` in `tsconfig.app.json` (falling back to the root `tsconfig.json`) during `create`, patching the raw text so comments and formatting survive. An explicit `"strict": false` is flipped to true; a missing key is inserted right after `compilerOptions: {`.
 - Only `create` calls this. `devboiler add` never rewrites an existing project's tsconfig.
-
-### `pinNodeCompatibleTooling()`
-- create-vite's template lists `typescript-eslint` with a caret range. 8.56+ depends on `@typescript-eslint/visitor-keys` 8.56+, which pulls `eslint-visitor-keys@5`; that package requires Node `^20.19.0 || ^22.13.0 || >=24` and Yarn 1 fails the install outright on Node 22.12.0.
-- During `create`, the generated `package.json` pins `typescript-eslint` to `8.55.0` (the last compatible 8.x minor). Any other major is left untouched.
 
 ### `addTailwind()` — Tailwind CSS v4
 - Installs `tailwindcss` + `@tailwindcss/vite` into `devDependencies` (the native Vite plugin — no PostCSS pipeline, no `tailwind.config.js`, no `postcss.config.js`).
@@ -260,7 +255,7 @@ When `--skip-install` is active, `FeatureService` swaps installs for `installOrR
 
 Checks the local environment and renders a dashboard-style summary:
 
-- **Checks (run concurrently via `Promise.all`):** Node.js version (must be `>= 22.12.0`), npm, git, pnpm, yarn.
+- **Checks (run concurrently via `Promise.all`):** Node.js version (must be `>= 22.18.0`), npm, git, pnpm, yarn.
 - **Mandatory checks:** Node.js and npm — any failure yields a hard error verdict. git, pnpm, and yarn are optional: a missing tool produces a soft warning that also shows the check's install URL (git is optional because `create` never needs it).
 - Missing package managers are reported with their correct install URLs: `https://pnpm.io/installation`, `https://yarnpkg.com`, `https://www.npmjs.com`.
 - Binary discovery uses `where` on Windows and `which` elsewhere.
@@ -341,7 +336,7 @@ first), and builds + lints both projects.
 
 ### Packaging
 
-The published package contains `dist`, `bin`, `assets`, `README.md`, `LICENSE`, and `CHANGELOG.md` (see the `files` array in `package.json`). `engines.node` is `>=22.12.0`; `src/index.ts` checks the running version before Commander starts and exits non-zero with an upgrade message on anything older. The logo consumed at runtime lives at `assets/devboiler.svg` and is resolved relative to the compiled code.
+The published package contains `dist`, `bin`, `assets`, `README.md`, `LICENSE`, and `CHANGELOG.md` (see the `files` array in `package.json`). `engines.node` is `>=22.18.0`; `src/index.ts` checks the running version before Commander starts and exits non-zero with an upgrade message on anything older. The logo consumed at runtime lives at `assets/devboiler.svg` and is resolved relative to the compiled code.
 
 ## Known Limitations
 
