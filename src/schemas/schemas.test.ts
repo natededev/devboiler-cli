@@ -24,13 +24,16 @@ describe('projectNameSchema', () => {
   it('rejects names containing spaces', () => {
     const result = projectNameSchema.safeParse('my app');
     expect(result.success).toBe(false);
-    expect(result.error?.issues[0]?.code).toBe('invalid_string');
+    expect(result.error?.issues[0]?.code).toBe('invalid_format');
+    expect(result.error?.issues[0]?.message).toBe(
+      'Project name can only contain letters, numbers, hyphens, and underscores'
+    );
   });
 
   it('rejects names containing dots', () => {
     const result = projectNameSchema.safeParse('my.app');
     expect(result.success).toBe(false);
-    expect(result.error?.issues[0]?.code).toBe('invalid_string');
+    expect(result.error?.issues[0]?.code).toBe('invalid_format');
   });
 
   it('rejects names longer than 214 characters', () => {
@@ -48,7 +51,11 @@ describe('packageManagerSchema', () => {
   });
 
   it('rejects unsupported package managers such as bun', () => {
-    expect(packageManagerSchema.safeParse('bun').success).toBe(false);
+    const result = packageManagerSchema.safeParse('bun');
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe(
+      "Invalid enum value. Expected 'npm' | 'pnpm' | 'yarn', received 'bun'"
+    );
   });
 });
 

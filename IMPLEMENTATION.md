@@ -333,7 +333,7 @@ first), and builds + lints both projects.
 | `fs-extra` (v11) | Enhanced file system operations |
 | `ora` (v5) | Loading spinners |
 | `prompts` (v2) | Interactive prompts |
-| `zod` (v3) | Schema validation |
+| `zod` (v4) | Schema validation |
 
 ### Development
 
