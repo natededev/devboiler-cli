@@ -156,7 +156,11 @@ export function overlaySnapshot(
     for (const pkg of plan.packages) {
       const target = pkg.dev ? devDependencies : dependencies;
       if (!(pkg.name in target)) {
-        target[pkg.name] = '^0.0.0';
+        // The installed version is unknown until the package manager runs, so
+        // record a wildcard instead of inventing a release. Version parsing
+        // then reports "no major" and the generated facts fall back to the
+        // known defaults (e.g. Tailwind CSS v4) rather than "v0".
+        target[pkg.name] = '*';
       }
     }
     packageJson = { ...packageJson, dependencies, devDependencies };

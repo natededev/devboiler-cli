@@ -720,6 +720,31 @@ describe('AGENTS.md auto-refresh', () => {
     expect(preview).toContain('src/store/counterStore.ts');
   });
 
+  it('describes the planned Tailwind version as v4, not a placeholder', async () => {
+    const projectPath = path.join(tempDir, 'refresh-tailwind');
+    await scaffoldSimpleProject(projectPath);
+    await seedAgentsFile(projectPath);
+
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'tailwind',
+      yes: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    expect(result.status).toBe('applied');
+    const after = await fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8');
+    expect(after).toContain('Tailwind CSS v4');
+    expect(after).not.toContain('Tailwind CSS v0');
+
+    // The preview and the written file come from the same planned content.
+    const agentsModify = result.plan?.modifies.find(
+      (file) => file.path === AGENTS_PATH
+    );
+    expect(agentsModify?.after).toBe(after);
+  });
+
   it('describes the router in AGENTS.md when react-router is added', async () => {
     const projectPath = path.join(tempDir, 'refresh-router');
     await scaffoldSimpleProject(projectPath);
