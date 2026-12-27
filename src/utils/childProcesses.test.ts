@@ -23,7 +23,17 @@ describe('child process tracking', () => {
     killAllChildProcesses();
     await closed;
 
-    expect(child.exitCode).not.toBeNull();
+    // A child killed by a signal reports `signalCode` with a null `exitCode`
+    // on POSIX; Windows' taskkill reports an exit code instead. Either one
+    // proves the cleanup terminated the process.
+    expect(
+      child.exitCode !== null || child.signalCode !== null,
+      `expected the child to be terminated, got exitCode=${child.exitCode} signalCode=${child.signalCode}`
+    ).toBe(true);
+
+    if (process.platform !== 'win32') {
+      expect(child.signalCode).toBe('SIGTERM');
+    }
   }, 20000);
 
   it('is a no-op for children that already exited', async () => {
