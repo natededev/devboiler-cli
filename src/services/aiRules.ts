@@ -229,21 +229,27 @@ function appendBlock(existing: string, block: string): string {
 /**
  * Wrap generated content in the devboiler markers.
  *
- * - missing file: the file becomes just the block (`create`)
+ * - missing file: `intro` (when given) is written outside the block, followed
+ *   by the block (`create`); the intro is user-owned and never rewritten later
  * - existing block: only the text between the markers is replaced (`update`)
  * - file without markers: the block is appended (`append`) so user content is
- *   never rewritten
+ *   never rewritten and no intro is added
  * - identical result: `unchanged` (keeps re-runs from producing a diff)
  */
 export function applyManagedBlock(
   existing: string | null,
-  inner: string
+  inner: string,
+  intro: string | null = null
 ): ManagedBlockResult {
   const body = inner.replace(/\r\n/g, '\n').trim();
   const block = `${MANAGED_BEGIN}\n${body}\n${MANAGED_END}`;
 
   if (existing === null) {
-    return { content: `${block}\n`, mode: 'create' };
+    const introText = intro?.replace(/\r\n/g, '\n').trim() ?? '';
+    const content = introText
+      ? `${introText}\n\n${block}\n`
+      : `${block}\n`;
+    return { content, mode: 'create' };
   }
 
   const begin = existing.indexOf(MANAGED_BEGIN);
@@ -308,6 +314,7 @@ export interface ProjectFacts {
   tailwindMajor: number | null;
   zustand: boolean;
   reactRouter: boolean;
+  counterStore: boolean;
   prettier: boolean;
   eslint: boolean;
   alias: boolean;
@@ -430,6 +437,7 @@ export async function collectProjectFacts(
     has('react-router-dom') ||
     has('react-router') ||
     (await snapshot.exists('src/router.tsx'));
+  const counterStore = await snapshot.exists('src/store/counterStore.ts');
 
   const prettier =
     has('prettier') || (await anyExists(snapshot, PRETTIER_CONFIG_CANDIDATES));
@@ -471,6 +479,7 @@ export async function collectProjectFacts(
     tailwindMajor,
     zustand,
     reactRouter,
+    counterStore,
     prettier,
     eslint,
     alias,
@@ -540,7 +549,9 @@ function buildConventionLines(facts: ProjectFacts): string[] {
 
   if (facts.alias) {
     conventions.push(
-      "- Import through the `@/` alias, which maps to `src/` (for example `import { Button } from '@/components/Button'`)."
+      facts.counterStore
+        ? "- Import through the `@/` alias, which maps to `src/` (for example `import { useCounterStore } from '@/store/counterStore'`)."
+        : '- Import through the `@/` alias, which maps to `src/`.'
     );
   }
   if (facts.tailwind) {
@@ -568,20 +579,32 @@ function buildConventionLines(facts: ProjectFacts): string[] {
 }
 
 /**
- * The AGENTS.md body. Every section is derived from detection, so an item only
- * appears when the project really has it. Kept under ~100 lines.
+ * User-owned AGENTS.md prelude. It is written only when the file is first
+ * created and lives outside the managed markers, so edits to the overview are
+ * never overwritten by a refresh.
  */
-export function generateAgentsContent(facts: ProjectFacts): string {
-  const lines: string[] = [
-    '# AGENTS.md',
-    '',
-    'Instructions for AI coding assistants working in this repository.',
-    '',
-    '## Project overview',
-    '',
-    '<!-- Describe what this project does -->',
-    '',
-  ];
+export const AGENTS_INTRO = [
+  '# AGENTS.md',
+  '',
+  'Instructions for AI coding assistants working in this repository.',
+  '',
+  '## Project overview',
+  '',
+  '<!-- Describe what this project does -->',
+].join('\n');
+
+export function generateAgentsIntro(): string {
+  return AGENTS_INTRO;
+}
+
+/**
+ * The devboiler-managed part of AGENTS.md. Every section is derived from
+ * detection, so an item only appears when the project really has it. The title,
+ * intro, and project overview are intentionally absent: they belong to the
+ * user and stay outside the markers.
+ */
+export function generateAgentsManagedContent(facts: ProjectFacts): string {
+  const lines: string[] = [];
 
   const stack = buildStackLines(facts);
   if (stack.length > 0) {
@@ -627,6 +650,22 @@ export function generateAgentsContent(facts: ProjectFacts): string {
   return `${lines.join('\n').trim()}\n`;
 }
 
+/** A generated file split into its user-owned prelude and managed facts. */
+export interface GeneratedFileContent {
+  /** Written only when the file is first created; never touched afterwards. */
+  intro: string | null;
+  /** Generated facts placed inside the managed block. */
+  managed: string;
+}
+
+export function generateAgentsDocument(
+  facts: ProjectFacts
+): GeneratedFileContent {
+  return {
+    intro: generateAgentsIntro(),
+    managed: generateAgentsManagedContent(facts),
+  };
+}
 
 function buildStackSummary(facts: ProjectFacts): string {
   const parts: string[] = [
@@ -651,22 +690,52 @@ function buildStackSummary(facts: ProjectFacts): string {
 }
 
 /**
- * Content for a tool-specific file. `cursor` has no file (it reads AGENTS.md),
+ * User-owned prelude for a tool file. It is written only when the file is
+ * created and stays outside the managed block, so users can add notes or edit
+ * the intro without a refresh overwriting them.
+ */
+export function generateToolIntro(tool: AiTool): string | null {
+  if (tool === 'claude') {
+    return [
+      '# Claude Code',
+      '',
+      'This project keeps its AI instructions in `AGENTS.md`. Read and follow them before making changes.',
+    ].join('\n');
+  }
+  if (tool === 'gemini') {
+    return [
+      '# Gemini CLI',
+      '',
+      'This project keeps its AI instructions in `AGENTS.md`. Read and follow them before making changes.',
+    ].join('\n');
+  }
+  if (tool === 'copilot') {
+    return [
+      '# GitHub Copilot instructions',
+      '',
+      'Project-wide AI instructions live in `AGENTS.md` at the repository root. Follow it for stack, commands, structure, and conventions.',
+    ].join('\n');
+  }
+  if (tool === 'cline') {
+    return [
+      '# Cline rules',
+      '',
+      'Project instructions live in `AGENTS.md`; this file mirrors the devboiler-managed facts.',
+    ].join('\n');
+  }
+  return null;
+}
+
+/**
+ * Generated facts for a tool file. `cursor` has no file (it reads AGENTS.md),
  * so it returns null.
  */
-export function generateToolContent(
+export function generateToolManagedContent(
   tool: AiTool,
   facts: ProjectFacts
 ): string | null {
   if (tool === 'claude' || tool === 'gemini') {
-    const title = tool === 'claude' ? '# Claude Code' : '# Gemini CLI';
-    return [
-      title,
-      '',
-      'This project keeps its AI instructions in `AGENTS.md`. Read and follow them before making changes.',
-      '',
-      '@AGENTS.md',
-    ].join('\n');
+    return '@AGENTS.md';
   }
 
   if (tool === 'copilot') {
@@ -686,22 +755,29 @@ export function generateToolContent(
       '- Run the build and lint before saying a task is done; do not add dependencies without asking.'
     );
 
-    return [
-      '# GitHub Copilot instructions',
-      '',
-      'Project-wide AI instructions live in `AGENTS.md` at the repository root. Follow it for stack, commands, structure, and conventions.',
-      '',
-      '## Quick summary',
-      '',
-      ...summary,
-    ].join('\n');
+    return ['## Quick summary', '', ...summary].join('\n');
   }
 
   if (tool === 'cline') {
-    return generateAgentsContent(facts);
+    return generateAgentsManagedContent(facts);
   }
 
   return null;
+}
+
+/**
+ * Full document description for a tool file: the intro is user-owned and only
+ * written on creation; the managed facts go inside the markers.
+ */
+export function generateToolDocument(
+  tool: AiTool,
+  facts: ProjectFacts
+): GeneratedFileContent | null {
+  const managed = generateToolManagedContent(tool, facts);
+  if (managed === null) {
+    return null;
+  }
+  return { intro: generateToolIntro(tool), managed };
 }
 
 /** A single target file and how its managed block changes. */
@@ -721,28 +797,39 @@ export async function planAiRulesFiles(
   tools: AiTool[]
 ): Promise<AiRulesPlanFile[]> {
   const facts = await collectProjectFacts(snapshot);
-  const targets: Array<{ path: string; inner: string }> = [
-    { path: AGENTS_PATH, inner: generateAgentsContent(facts) },
-  ];
+  const agents = generateAgentsDocument(facts);
+  const targets: Array<{
+    path: string;
+    intro: string | null;
+    managed: string;
+  }> = [{ path: AGENTS_PATH, intro: agents.intro, managed: agents.managed }];
 
   for (const tool of dedupeTools(tools)) {
     const targetPath = AI_TOOL_FILES[tool];
     if (targetPath === null) {
       continue;
     }
-    const inner = generateToolContent(tool, facts);
-    if (inner === null) {
+    const document = generateToolDocument(tool, facts);
+    if (document === null) {
       continue;
     }
     if (!targets.some((target) => target.path === targetPath)) {
-      targets.push({ path: targetPath, inner });
+      targets.push({
+        path: targetPath,
+        intro: document.intro,
+        managed: document.managed,
+      });
     }
   }
 
   const files: AiRulesPlanFile[] = [];
   for (const target of targets) {
     const existing = await snapshot.readFile(target.path);
-    const result = applyManagedBlock(existing, target.inner);
+    const result = applyManagedBlock(
+      existing,
+      target.managed,
+      target.intro
+    );
     files.push({
       path: target.path,
       existing,
@@ -814,7 +901,10 @@ export async function planAgentsRefresh(
 
   const projected = overlaySnapshot(snapshot, applied);
   const facts = await collectProjectFacts(projected);
-  const result = applyManagedBlock(existing, generateAgentsContent(facts));
+  const result = applyManagedBlock(
+    existing,
+    generateAgentsManagedContent(facts)
+  );
   if (result.mode === 'unchanged') {
     return null;
   }

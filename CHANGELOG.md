@@ -11,10 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AI-ready projects. `devboiler create --ai [tools]` and `devboiler add ai-rules [--tools ...]` generate `AGENTS.md` plus tool-specific instruction files: `CLAUDE.md` (imports `@AGENTS.md`), `GEMINI.md` (imports `@AGENTS.md`), `.github/copilot-instructions.md` (short summary + pointer), and `.clinerules/devboiler.md` (same managed content). Cursor reads `AGENTS.md` directly, so no extra file is created.
 - Content comes from real project facts: React and Vite majors, TypeScript strictness, Tailwind v4 (and the absence of `tailwind.config`), Zustand, React Router, Prettier/ESLint, the scripts that exist in `package.json` with the detected package manager, folders that exist, and the `@/*` alias. Sections and bullets only appear when the corresponding fact is true.
 - Managed block (`<!-- devboiler:begin -->` / `<!-- devboiler:end -->`): re-runs replace only the block, a file without markers gets the block appended, and user text outside the markers is never rewritten. A second run produces no diff.
+- User-owned content stays outside the block: on creation, `AGENTS.md` writes its title, intro, and “Project overview” section (with the placeholder) before the markers, and tool files do the same with their intro text. Editing the overview survives re-runs and auto-refresh; only the generated facts inside the markers change.
 - Auto-refresh: after a successful `devboiler add <other feature>`, an existing `AGENTS.md` managed block is regenerated from the post-apply project state and merged into the same plan, preview, confirmation, transaction, and rollback.
 - `add ai-rules` uses Claude by default, shows a multi-select when `--tools` is omitted and `--yes` is absent, and prints that Cursor reads `AGENTS.md`.
 - Interactive `create` gained one question (“Generate AI assistant rules?”) with a tool multi-select. `--ai` alone selects the default tools; `--yes` without `--ai` still creates no AI files.
-- 21 new offline Vitest cases (80 total) and a third E2E scenario: `create ai-app --yes --add-tailwind --add-zustand --ai claude,gemini,copilot,cline`, verify the generated files and facts, `add react-router --yes`, confirm `AGENTS.md` now mentions the router, then build and lint.
+- 26 new offline Vitest cases (85 total) and a third E2E scenario: `create ai-app --yes --add-tailwind --add-zustand --ai claude,gemini,copilot,cline`, verify the generated files and facts, edit the Project overview, `add react-router --yes`, confirm the overview survived and `AGENTS.md` mentions the router, then build and lint.
+
+### Fixed
+- The alias convention no longer shows an invented `@/components/Button` example. It uses `@/store/counterStore` only when that file exists, otherwise it simply states that `@/` maps to `src/`.
+- Test files are now type-checked too: `npm run typecheck` uses `tsconfig.typecheck.json`, and CI runs it before the unit tests. Tests and the typecheck config remain outside the npm tarball.
 
 ### Changed
 - `devboiler create` progress now includes a “Generating AI assistant rules” step when `--ai` is used, and the summary lists the selected tools.

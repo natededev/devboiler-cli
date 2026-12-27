@@ -72,7 +72,8 @@ devboiler-cli/
 ├── LICENSE
 ├── README.md
 ├── package.json
-└── tsconfig.json
+├── tsconfig.json
+└── tsconfig.typecheck.json       # Type-check including tests (noEmit)
 ```
 
 ## CLI Entry Point (`src/index.ts`)
@@ -226,8 +227,9 @@ The core service for everything that happens after scaffolding. Snippet generati
 
 The shared generator for `devboiler add ai-rules` and `devboiler create --ai`.
 
-- **Targets:** `AGENTS.md` is always written. `CLAUDE.md` and `GEMINI.md` contain a short intro plus `@AGENTS.md` (the documented import syntax for both tools). `.github/copilot-instructions.md` carries a short stack/command summary plus a pointer to `AGENTS.md`. `.clinerules/devboiler.md` carries the same managed content as `AGENTS.md`. `cursor` adds no file because Cursor reads `AGENTS.md` directly; the CLI says so in its notes. `all` selects every target.
-- **Facts from the project:** package.json (React/Vite majors, TypeScript, Tailwind v4 and the Vite plugin, Zustand, React Router, Prettier/ESLint), tsconfig (`strict`, `@/*` paths), `vite.config.ts`, and existence checks for known folders/files. Commands list only the `dev`/`build`/`lint`/`format`/`test`/`preview` scripts that actually exist, using the detected package manager. Sections and bullets are omitted when the fact is absent.
+- **Targets:** `AGENTS.md` is always written. `CLAUDE.md` and `GEMINI.md` contain a short intro plus `@AGENTS.md` (the documented import syntax for both tools). `.github/copilot-instructions.md` carries a short stack/command summary plus a pointer to `AGENTS.md`. `.clinerules/devboiler.md` mirrors the same managed facts as `AGENTS.md`. `cursor` adds no file because Cursor reads `AGENTS.md` directly; the CLI says so in its notes. `all` selects every target.
+- **User-owned vs managed:** when a file is created, its title/intro (and `AGENTS.md`'s “Project overview” section with the placeholder) is written outside the markers and is never rewritten. Only Stack, Commands, Structure, Conventions, and Rules for the assistant are managed. Existing files without markers get just the managed block appended — no overview is added.
+- **Facts from the project:** package.json (React/Vite majors, TypeScript, Tailwind v4 and the Vite plugin, Zustand, React Router, Prettier/ESLint), tsconfig (`strict`, `@/*` paths), `vite.config.ts`, and existence checks for known folders/files. Commands list only the `dev`/`build`/`lint`/`format`/`test`/`preview` scripts that actually exist, using the detected package manager. The `@/` alias example only references `src/store/counterStore.ts` when that file exists, otherwise it states that `@/` maps to `src/`. Sections and bullets are omitted when the fact is absent.
 - **Managed block:** `applyManagedBlock()` returns `create` (missing file), `update` (replace only the marked region), `append` (no markers — keep user text and add the block), or `unchanged` (idempotent re-runs). Content outside the markers is never rewritten.
 - **Auto-refresh:** `planAgentsRefresh()` overlays the pending `FeaturePlan` (packages plus created/modified file contents) on a `ProjectSnapshot`, regenerates `AGENTS.md`, and `mergePlans()` folds it into the feature’s plan. It only runs when `AGENTS.md` already contains a managed block.
 - **Create flow:** `writeAiRulesFiles()` plans against the finished project and applies through `applyPlan()`, so a failure rolls the files back through the same transaction used by `add`.
@@ -273,6 +275,7 @@ Checks the local environment and renders a dashboard-style summary:
 npm install           # Install CLI dev dependencies
 npm run build         # tsc → dist/
 npm run dev           # tsc --watch
+npm run typecheck     # tsc --noEmit -p tsconfig.typecheck.json (includes tests)
 npm run clean         # rimraf dist/
 npm run lint          # eslint src --ext .ts
 npm run format        # prettier --write src/**/*.ts
@@ -283,7 +286,7 @@ npm pack              # Build the installable tarball
 
 ```bash
 npm pack                                # produces devboiler-<version>.tgz
-npm install -g ./devboiler-1.1.0.tgz    # simulate a registry install
+npm install -g ./devboiler-1.2.0.tgz    # simulate a registry install
 devboiler create test-app --add-tailwind --add-zustand --add-react-router --add-eslint-prettier
 devboiler create test-app --yes         # fully headless, zero features
 devboiler doctor

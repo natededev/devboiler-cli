@@ -10,7 +10,8 @@ import {
   applyManagedBlock,
   collectProjectFacts,
   createProjectSnapshot,
-  generateAgentsContent,
+  generateAgentsDocument,
+  generateAgentsManagedContent,
   hasManagedBlock,
   parseAiTools,
   planAgentsRefresh,
@@ -22,6 +23,7 @@ import { buildPreviewLines, runAdd } from './runAdd.js';
 import { reactRouterFeature } from './react-router.js';
 import { aiRulesFeature } from './ai-rules.js';
 import { loadProjectContext } from './project.js';
+import type { AiTool } from '../types/index.js';
 
 // ---------------------------- fixtures ----------------------------
 
@@ -203,6 +205,22 @@ async function factsFor(projectPath: string) {
   return collectProjectFacts(snapshot);
 }
 
+async function agentsDocumentFor(projectPath: string) {
+  return generateAgentsDocument(await factsFor(projectPath));
+}
+
+async function createAgentsFiles(projectPath: string): Promise<void> {
+  const project = await loadProjectContext(projectPath);
+  const plan = await aiRulesFeature.plan({ ...project, aiTools: ['claude'] });
+  await applyPlan({ projectRoot: projectPath, plan, packageManager: 'npm' });
+}
+
+function contentBetweenMarkers(content: string): string {
+  const begin = content.indexOf(MANAGED_BEGIN);
+  const end = content.indexOf(MANAGED_END);
+  return content.slice(begin + MANAGED_BEGIN.length, end).trim();
+}
+
 
 // ---------------------------- content generation ----------------------------
 
@@ -211,10 +229,11 @@ describe('AGENTS.md content generation', () => {
     const projectPath = path.join(tempDir, 'simple');
     await scaffoldSimpleProject(projectPath);
 
-    const content = generateAgentsContent(await factsFor(projectPath));
+    const document = await agentsDocumentFor(projectPath);
+    const content = `${document.intro ?? ''}\n\n${document.managed}`;
 
-    expect(content).toContain('# AGENTS.md');
-    expect(content).toContain('<!-- Describe what this project does -->');
+    expect(document.intro).toContain('# AGENTS.md');
+    expect(document.intro).toContain('<!-- Describe what this project does -->');
     expect(content).toContain('- React 19');
     expect(content).toContain('- Vite 7');
     expect(content).toContain('TypeScript with strict mode enabled');
@@ -241,7 +260,8 @@ describe('AGENTS.md content generation', () => {
     const projectPath = path.join(tempDir, 'full');
     await scaffoldFullStackProject(projectPath);
 
-    const content = generateAgentsContent(await factsFor(projectPath));
+    const document = await agentsDocumentFor(projectPath);
+    const content = `${document.intro ?? ''}\n\n${document.managed}`;
 
     expect(content).toContain('Tailwind CSS v4');
     expect(content).toContain('no `tailwind.config` file');
@@ -265,6 +285,28 @@ describe('AGENTS.md content generation', () => {
     expect(content.split('\n').length).toBeLessThanOrEqual(100);
   });
 
+  it('only uses an alias import example from a file that exists', async () => {
+    const fullPath = path.join(tempDir, 'alias-full');
+    await scaffoldFullStackProject(fullPath);
+    const full = await agentsDocumentFor(fullPath);
+    expect(full.managed).toContain(
+      "import { useCounterStore } from '@/store/counterStore'"
+    );
+    expect(full.managed).not.toContain('components/Button');
+
+    const barePath = path.join(tempDir, 'alias-bare');
+    await scaffoldSimpleProject(barePath);
+    await fs.writeFile(
+      path.join(barePath, 'tsconfig.app.json'),
+      ALIASED_TSCONFIG
+    );
+    const bare = await agentsDocumentFor(barePath);
+    expect(bare.managed).toContain(
+      '- Import through the `@/` alias, which maps to `src/`.'
+    );
+    expect(bare.managed).not.toContain('for example');
+  });
+
   it('uses the detected package manager in the commands', async () => {
     const projectPath = path.join(tempDir, 'pnpm-app');
     await scaffoldSimpleProject(projectPath);
@@ -274,7 +316,9 @@ describe('AGENTS.md content generation', () => {
     );
 
     const snapshot = await createProjectSnapshot(projectPath, 'pnpm');
-    const content = generateAgentsContent(await collectProjectFacts(snapshot));
+    const content = generateAgentsManagedContent(
+      await collectProjectFacts(snapshot)
+    );
 
     expect(content).toContain('`pnpm dev`');
     expect(content).toContain('`pnpm build`');
@@ -335,7 +379,10 @@ describe('AI tool targets', () => {
       (file) => file.path === '.clinerules/devboiler.md'
     );
     const agents = files.find((file) => file.path === 'AGENTS.md');
-    expect(cline?.content).toBe(agents?.content);
+    expect(cline?.content).toContain('# Cline rules');
+    expect(contentBetweenMarkers(cline?.content ?? '')).toBe(
+      contentBetweenMarkers(agents?.content ?? '')
+    );
   });
 });
 
@@ -348,6 +395,52 @@ describe('managed block', () => {
     expect(result.content).toBe(
       `${MANAGED_BEGIN}\n# Title\n\nBody\n${MANAGED_END}\n`
     );
+  });
+
+  it('writes a user-owned intro outside the markers only when creating', () => {
+    const intro =
+      '# AGENTS.md\n\n## Project overview\n\n<!-- Describe what this project does -->';
+
+    const created = applyManagedBlock(null, '## Stack\n\n- React 19', intro);
+    expect(created.mode).toBe('create');
+    const begin = created.content.indexOf(MANAGED_BEGIN);
+    const end = created.content.indexOf(MANAGED_END);
+    const outside = created.content.slice(0, begin);
+    const inside = created.content.slice(begin + MANAGED_BEGIN.length, end);
+    expect(outside).toContain('# AGENTS.md');
+    expect(outside).toContain('<!-- Describe what this project does -->');
+    expect(inside).not.toContain('## Project overview');
+    expect(inside).toContain('- React 19');
+
+    // Editing the intro and refreshing keeps the edit and replaces the block
+    const edited = created.content.replace(
+      '<!-- Describe what this project does -->',
+      'This app tracks coffee orders.'
+    );
+    const refreshed = applyManagedBlock(
+      edited,
+      '## Stack\n\n- React 19\n- Vite 7',
+      intro
+    );
+    expect(refreshed.mode).toBe('update');
+    expect(refreshed.content).toContain('This app tracks coffee orders.');
+    expect(refreshed.content).not.toContain(
+      '<!-- Describe what this project does -->'
+    );
+    expect(refreshed.content).toContain('- Vite 7');
+    expect(
+      refreshed.content.slice(0, refreshed.content.indexOf(MANAGED_BEGIN))
+    ).toContain('This app tracks coffee orders.');
+
+    // Appending to a file without markers must not add the intro
+    const appended = applyManagedBlock(
+      '# Existing notes\n',
+      '## Stack\n\n- React',
+      intro
+    );
+    expect(appended.mode).toBe('append');
+    expect(appended.content).not.toContain('## Project overview');
+    expect(appended.content.startsWith('# Existing notes\n')).toBe(true);
   });
 
   it('replaces only the text between the markers, leaving user text intact', () => {
@@ -382,6 +475,115 @@ describe('managed block', () => {
 
     expect(second.mode).toBe('unchanged');
     expect(second.content).toBe(first.content);
+  });
+});
+
+// ---------------------------- user-owned content ----------------------------
+
+describe('user-owned AGENTS.md content', () => {
+  it('keeps title, intro, and project overview outside the managed block', async () => {
+    const projectPath = path.join(tempDir, 'ownership-shape');
+    await scaffoldSimpleProject(projectPath);
+    await createAgentsFiles(projectPath);
+
+    const content = await fs.readFile(
+      path.join(projectPath, AGENTS_PATH),
+      'utf-8'
+    );
+    const begin = content.indexOf(MANAGED_BEGIN);
+    const end = content.indexOf(MANAGED_END);
+    expect(begin).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(begin);
+
+    const before = content.slice(0, begin);
+    const inside = content.slice(begin + MANAGED_BEGIN.length, end);
+    expect(before).toContain('# AGENTS.md');
+    expect(before).toContain('## Project overview');
+    expect(before).toContain('<!-- Describe what this project does -->');
+    expect(inside).not.toContain('## Project overview');
+    expect(inside).not.toContain('Describe what this project does');
+    expect(inside).toContain('## Stack');
+    expect(inside).toContain('## Rules for the assistant');
+  });
+
+  it('preserves edited overview text across add ai-rules, then reports no diff', async () => {
+    const projectPath = path.join(tempDir, 'ownership-refresh');
+    await scaffoldSimpleProject(projectPath);
+    await createAgentsFiles(projectPath);
+
+    const agentsPath = path.join(projectPath, AGENTS_PATH);
+    const seeded = await fs.readFile(agentsPath, 'utf-8');
+    const edited = seeded.replace(
+      '<!-- Describe what this project does -->',
+      'This app tracks coffee orders.'
+    );
+    await fs.writeFile(agentsPath, edited);
+
+    // A new folder changes the managed Structure section on the next run.
+    await fs.ensureDir(path.join(projectPath, 'src', 'components'));
+    await fs.writeFile(
+      path.join(projectPath, 'src', 'components', 'Button.tsx'),
+      'export function Button() { return <button />; }\n'
+    );
+
+    const first = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      yes: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+    expect(first.status).toBe('applied');
+
+    const refreshed = await fs.readFile(agentsPath, 'utf-8');
+    expect(refreshed).toContain('This app tracks coffee orders.');
+    expect(refreshed).not.toContain(
+      '<!-- Describe what this project does -->'
+    );
+    expect(refreshed).toContain('`src/components/`');
+
+    const second = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'ai-rules',
+      yes: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+    expect(second.status).toBe('already-present');
+    await expect(fs.readFile(agentsPath, 'utf-8')).resolves.toBe(refreshed);
+  });
+
+  it('preserves edited overview text across the auto-refresh after add zustand', async () => {
+    const projectPath = path.join(tempDir, 'ownership-autorefresh');
+    await scaffoldSimpleProject(projectPath);
+    await createAgentsFiles(projectPath);
+
+    const agentsPath = path.join(projectPath, AGENTS_PATH);
+    const seeded = await fs.readFile(agentsPath, 'utf-8');
+    await fs.writeFile(
+      agentsPath,
+      seeded.replace(
+        '<!-- Describe what this project does -->',
+        'My coffee app, used by the whole team.'
+      )
+    );
+
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'zustand',
+      yes: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+    expect(result.status).toBe('applied');
+
+    const refreshed = await fs.readFile(agentsPath, 'utf-8');
+    expect(refreshed).toContain('My coffee app, used by the whole team.');
+    expect(refreshed).not.toContain(
+      '<!-- Describe what this project does -->'
+    );
+    expect(refreshed).toContain('Zustand for state management');
+    expect(refreshed).toContain('src/store/');
   });
 });
 
@@ -472,9 +674,10 @@ describe('AGENTS.md auto-refresh', () => {
   async function seedAgentsFile(projectPath: string): Promise<string> {
     const snapshot = await createProjectSnapshot(projectPath, 'npm');
     const facts = await collectProjectFacts(snapshot);
+    const document = generateAgentsDocument(facts);
     const userNotes = '# My notes\n\n- Keep this line\n\n';
     const content = `${userNotes}${
-      applyManagedBlock(null, generateAgentsContent(facts)).content
+      applyManagedBlock(null, document.managed, document.intro).content
     }`;
     await fs.writeFile(path.join(projectPath, AGENTS_PATH), content);
     return content;
@@ -567,9 +770,11 @@ describe('AGENTS.md refresh rollback', () => {
 
     const snapshotForSeed = await createProjectSnapshot(projectPath, 'npm');
     const facts = await collectProjectFacts(snapshotForSeed);
+    const document = generateAgentsDocument(facts);
     const before = applyManagedBlock(
       null,
-      generateAgentsContent(facts)
+      document.managed,
+      document.intro
     ).content;
     await fs.writeFile(path.join(projectPath, AGENTS_PATH), before);
 
@@ -650,7 +855,9 @@ describe('runAdd ai-rules', () => {
   it('shows the multi-select when no tools were passed and --yes is absent', async () => {
     const projectPath = path.join(tempDir, 'select');
     await scaffoldSimpleProject(projectPath);
-    const selectAiTools = vi.fn(async () => ['gemini']);
+    const selectAiTools = vi.fn<(initial: AiTool[]) => Promise<AiTool[]>>(
+      async () => ['gemini']
+    );
 
     const result = await runAdd({
       projectRoot: projectPath,

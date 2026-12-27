@@ -129,7 +129,7 @@ Every run generates `AGENTS.md` — the shared instruction file — with a place
 
 **Refreshing.** Re-run `devboiler add ai-rules` to regenerate the files. Adding any other feature (`devboiler add zustand`, `devboiler add react-router`, …) also refreshes an existing `AGENTS.md` managed block as part of the same preview, confirmation, install, and rollback transaction.
 
-**Editing safely.** Everything devboiler writes lives between `<!-- devboiler:begin -->` and `<!-- devboiler:end -->`. Add your own notes above or below the markers — re-running replaces only the managed block. If a file already exists without markers, devboiler appends the block at the end instead of rewriting your content.
+**Editing safely.** When devboiler creates a file, the title, the one-line intro, and `AGENTS.md`’s “Project overview” section (with its placeholder) are written **above** the `<!-- devboiler:begin -->` marker. That area is yours: fill in the overview or add notes and no refresh will touch it. Everything between the markers is generated — Stack, Commands, Structure, Conventions, and Rules for the assistant — and is replaced when the file is refreshed. If a file already exists without markers, devboiler appends only the managed block at the end (it does not add an overview section) and never rewrites your existing content.
 
 ---
 

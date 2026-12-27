@@ -56,8 +56,13 @@ export {
   createProjectSnapshot,
   overlaySnapshot,
   collectProjectFacts,
-  generateAgentsContent,
-  generateToolContent,
+  AGENTS_INTRO,
+  generateAgentsIntro,
+  generateAgentsManagedContent,
+  generateAgentsDocument,
+  generateToolIntro,
+  generateToolManagedContent,
+  generateToolDocument,
   planAiRulesFiles,
   buildAiRulesPlan,
   planAgentsRefresh,
@@ -69,5 +74,6 @@ export type {
   ManagedBlockMode,
   ManagedBlockResult,
   AiRulesPlanFile,
+  GeneratedFileContent,
 } from '../services/aiRules.js';
 export type { AiTool } from '../types/index.js';

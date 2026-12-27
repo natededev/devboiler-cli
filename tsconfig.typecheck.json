@@ -1,0 +1,11 @@
+{
+  // Type-checks the whole source tree, including *.test.ts files that the
+  // build tsconfig excludes. Nothing is emitted; this only exists for
+  // `npm run typecheck` and CI.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist"]
+}

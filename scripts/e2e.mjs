@@ -278,6 +278,14 @@ function verifyAiScenario(projectDir) {
     throw new Error('AGENTS.md mentions the router before react-router was added');
   }
 
+  const managedStart = agents.indexOf('<!-- devboiler:begin -->');
+  const overview = agents.indexOf('<!-- Describe what this project does -->');
+  if (overview === -1 || overview > managedStart) {
+    throw new Error(
+      'The Project overview placeholder must live outside the managed block'
+    );
+  }
+
   for (const relativePath of ['CLAUDE.md', 'GEMINI.md']) {
     const content = fs.readFileSync(path.join(projectDir, relativePath), 'utf8');
     if (!content.includes('@AGENTS.md')) {
@@ -296,7 +304,7 @@ function verifyAiScenario(projectDir) {
   console.log('[e2e] AI scenario content checks passed');
 }
 
-/** Verify that `add react-router` refreshed AGENTS.md. */
+/** Verify that `add react-router` refreshed AGENTS.md and kept user text. */
 function verifyAgentsRefresh(projectDir) {
   const agents = fs.readFileSync(path.join(projectDir, 'AGENTS.md'), 'utf8');
   for (const fact of [
@@ -304,10 +312,14 @@ function verifyAgentsRefresh(projectDir) {
     'React Router',
     'src/router.tsx',
     'createBrowserRouter',
+    'E2E overview survives the refresh.',
   ]) {
     if (!agents.includes(fact)) {
       throw new Error(`Refreshed AGENTS.md is missing "${fact}"`);
     }
+  }
+  if (agents.includes('<!-- Describe what this project does -->')) {
+    throw new Error('Refreshed AGENTS.md overwrote the edited Project overview');
   }
   if (!fs.existsSync(path.join(projectDir, 'src/router.tsx'))) {
     throw new Error('add react-router did not create src/router.tsx');
@@ -377,6 +389,17 @@ function main() {
     run('node', [cliBin, ...AI_CREATE_ARGS], workspaceDir);
     const aiProjectDir = path.join(workspaceDir, AI_APP_NAME);
     verifyAiScenario(aiProjectDir);
+
+    // Edit the user-owned overview; the auto-refresh must leave it untouched.
+    const agentsPath = path.join(aiProjectDir, 'AGENTS.md');
+    const agentsBefore = fs.readFileSync(agentsPath, 'utf8');
+    fs.writeFileSync(
+      agentsPath,
+      agentsBefore.replace(
+        '<!-- Describe what this project does -->',
+        'E2E overview survives the refresh.'
+      )
+    );
 
     run('node', [cliBin, 'add', 'react-router', '--yes'], aiProjectDir);
     verifyAgentsRefresh(aiProjectDir);
