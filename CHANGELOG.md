@@ -5,17 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Security
-- `zod` upgraded from `^3.22.4` to `^4.6.7`, which fixes GHSA-mrhx-c7xc-m3w5 (memory exhaustion while validating oversized constrained collections). `npm audit --omit=dev` now reports zero vulnerabilities. Validation rules, exit codes, and user-facing messages are unchanged: the Zod 4 defaults that changed are pinned with explicit error maps (`invalid_string` → `invalid_format` is internal only, and `devboiler add -p bun` still prints `Invalid enum value. Expected 'npm' | 'pnpm' | 'yarn', received 'bun'`), and `validateProjectName` reads `issues` instead of the removed `errors` accessor.
-- `npm audit fix` (no `--force`) updated the vulnerable transitive dev dependencies `brace-expansion` 2.1.8 / 1.1.22, `js-yaml` 4.3.3, and `semver` 7.8.6.
-- Added `SECURITY.md`, which points at GitHub private vulnerability reporting for the repository instead of public issues.
-
-### Changed
-- CI and E2E workflows now use `actions/checkout@v7` and `actions/setup-node@v7`.
-- Known, deliberately deferred: `npm audit` still reports 11 dev-only advisories that need breaking upgrades — `vitest` 3 → 5 (`tinypool`, `@vitest/mocker`), `rimraf` 5 → 6 (`glob`, `minimatch`), and `@typescript-eslint/*` 7 → 8 (`minimatch`). Production dependencies are clean.
-
 ## [1.3.0] - 2026-12-27
 
 ### Changed
@@ -28,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `create` prints the exact scaffolder version (`Scaffolding with create-vite@<version>`) so the pin is visible for every package manager.
 - Yarn scaffolding now works and stays pinned: `yarn dlx create-vite@<version>` on Yarn 2+, and an `npx` fallback on Yarn 1, whose versioned `yarn create <pkg>@<version>` shim cannot execute. Dependencies are still installed with the selected package manager.
 - CI now runs on Node 22.18.0, 22, 24, and 26 (Linux) plus Node 24 on Windows and macOS. The weekly E2E workflow runs two jobs on Node 24, one against the pinned `create-vite` and one against `latest`.
+- CI and E2E workflows now use `actions/checkout@v7` and `actions/setup-node@v7`.
+- Known, deliberately deferred: `npm audit` still reports 11 dev-only advisories that need breaking upgrades — `vitest` 3 → 5 (`tinypool`, `@vitest/mocker`), `rimraf` 5 → 6 (`glob`, `minimatch`), and `@typescript-eslint/*` 7 → 8 (`minimatch`). Production dependencies are clean.
 
 ### Fixed
 - `devboiler add ai-rules` (and the automatic `AGENTS.md` refresh after later `add` runs) never destroys user-written text. Hand-written files without markers still get the managed block appended; files with a valid block only have the block replaced; and files with broken markers — a lone begin or end marker, duplicated blocks, or reversed order — are now skipped byte-identically with a warning instead of being appended to or partially rewritten. `--yes` and `--force` do not bypass this.
@@ -41,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Regression tests for the Node.js baseline, the create-vite command for npm/pnpm/yarn (classic and berry), the `DEVBOILER_CREATE_VITE` override and its version/dist-tag validation, spawns never using a shell (cross-spawn is mocked and its options are asserted), child-process tracking and interrupt cleanup against a real process, strict-mode enforcement, and AI-rules safety: hand-written `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, and `.clinerules/devboiler.md`; valid blocks in every target; broken and duplicated markers; partial and full skips (exit codes); dry-run with broken markers; CRLF; `--force`; preview-equals-write; and the auto-refresh path. 142 unit tests total.
 - The E2E smoke test now works in install and workspace folders whose names contain spaces, and every DevBoiler invocation is asserted to print no `DEP0190` deprecation warning.
 - `DEVBOILER_CREATE_VITE` is documented in the README and CONTRIBUTING guide.
+
+### Security
+- `zod` upgraded from `^3.22.4` to `^4.6.7`, which fixes GHSA-mrhx-c7xc-m3w5 (memory exhaustion while validating oversized constrained collections). `npm audit --omit=dev` now reports zero vulnerabilities. Validation rules, exit codes, and user-facing messages are unchanged: the Zod 4 defaults that changed are pinned with explicit error maps (`invalid_string` → `invalid_format` is internal only, and `devboiler add -p bun` still prints `Invalid enum value. Expected 'npm' | 'pnpm' | 'yarn', received 'bun'`), and `validateProjectName` reads `issues` instead of the removed `errors` accessor.
+- `npm audit fix` (no `--force`) updated the vulnerable transitive dev dependencies `brace-expansion` 2.1.8 / 1.1.22, `js-yaml` 4.3.3, and `semver` 7.8.6.
+- Added `SECURITY.md`, which points at GitHub private vulnerability reporting for the repository instead of public issues.
 
 ## [1.2.0] - 2026-12-27
 
