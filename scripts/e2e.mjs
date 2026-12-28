@@ -326,11 +326,17 @@ function verifyAiScenario(projectDir) {
     'src/store/',
     'npm run build',
     'npm run lint',
+    '`npm run lint` — run oxlint',
   ];
   for (const fact of expectedFacts) {
     if (!agents.includes(fact)) {
       throw new Error(`AGENTS.md is missing "${fact}"`);
     }
+  }
+  if (agents.includes('run ESLint')) {
+    throw new Error(
+      'AGENTS.md claims the lint script runs ESLint, but this template runs Oxlint'
+    );
   }
   if (agents.includes('src/router.tsx')) {
     throw new Error('AGENTS.md mentions the router before react-router was added');
@@ -371,6 +377,7 @@ function verifyAgentsRefresh(projectDir) {
     'src/router.tsx',
     'createBrowserRouter',
     'E2E overview survives the refresh.',
+    '`npm run lint` — run oxlint',
   ]) {
     if (!agents.includes(fact)) {
       throw new Error(`Refreshed AGENTS.md is missing "${fact}"`);

@@ -55,14 +55,40 @@ export const AI_TOOL_FILES: Record<AiTool, string | null> = {
 /** Scripts surfaced in the Commands section, in a stable order. */
 const SCRIPT_ORDER = ['dev', 'build', 'lint', 'format', 'test', 'preview'] as const;
 
-const SCRIPT_DESCRIPTIONS: Record<(typeof SCRIPT_ORDER)[number], string> = {
+/**
+ * Descriptions for the scripts whose meaning does not depend on the command.
+ * `lint` is handled by `describeLintScript()` because the tool it runs differs
+ * between create-vite templates (Oxlint by default, ESLint on request).
+ */
+const SCRIPT_DESCRIPTIONS: Partial<
+  Record<(typeof SCRIPT_ORDER)[number], string>
+> = {
   dev: 'start the Vite dev server',
   build: 'type-check and build for production',
-  lint: 'run ESLint',
   format: 'format files with Prettier',
   test: 'run the test suite',
   preview: 'preview the production build',
 };
+
+/**
+ * Describe the `lint` script by the linter its command actually runs.
+ * create-vite's React templates ship `oxlint` unless ESLint was requested, so a
+ * fixed "run ESLint" was wrong for most generated projects. Anything that is
+ * neither Oxlint nor ESLint gets the neutral wording.
+ */
+export function describeLintScript(command: string): string {
+  const normalized = command.toLowerCase();
+  const oxlintAt = normalized.indexOf('oxlint');
+  const eslintAt = normalized.indexOf('eslint');
+
+  if (oxlintAt >= 0 && (eslintAt < 0 || oxlintAt < eslintAt)) {
+    return 'run oxlint';
+  }
+  if (eslintAt >= 0) {
+    return 'run ESLint';
+  }
+  return 'run the linter';
+}
 
 /**
  * A read-only view of a project. The disk implementation is used directly by
@@ -156,7 +182,11 @@ export function overlaySnapshot(
     for (const pkg of plan.packages) {
       const target = pkg.dev ? devDependencies : dependencies;
       if (!(pkg.name in target)) {
-        target[pkg.name] = '^0.0.0';
+        // The installed version is unknown until the package manager runs, so
+        // record a wildcard instead of inventing a release. Version parsing
+        // then reports "no major" and the generated facts fall back to the
+        // known defaults (e.g. Tailwind CSS v4) rather than "v0".
+        target[pkg.name] = '*';
       }
     }
     packageJson = { ...packageJson, dependencies, devDependencies };
@@ -726,9 +756,11 @@ export function generateAgentsManagedContent(facts: ProjectFacts): string {
     );
     for (const script of facts.scripts) {
       const description =
-        SCRIPT_DESCRIPTIONS[
-          script.name as keyof typeof SCRIPT_DESCRIPTIONS
-        ] ?? script.command;
+        script.name === 'lint'
+          ? describeLintScript(script.command)
+          : SCRIPT_DESCRIPTIONS[
+              script.name as keyof typeof SCRIPT_DESCRIPTIONS
+            ] ?? script.command;
       lines.push(
         `- \`${scriptCommand(facts.packageManager, script.name)}\` — ${description}`
       );

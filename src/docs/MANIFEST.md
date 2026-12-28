@@ -91,7 +91,7 @@ The dynamic injection processor. Instead of overriding files blindly, it layers 
 
 ### `PackageManagerService.ts`
 
-Spawns package manager commands with `stdio: 'inherit'` (and shell mode on Windows), registering every child in the tracked-children registry so interrupts terminate the whole tree: `install(cwd)` for dependency installation, and `addPackages(packages, cwd, dev)` for feature adds (`npm install [-D]` / `pnpm add [-D]` / `yarn add [-D]`). When `--skip-install` is active, `FeatureService.installOrRecord()` replaces installs with registry lookups (`npm view <pkg> version`) that record `^<version>` entries in package.json.
+Spawns package manager commands with `stdio: 'inherit'` through cross-spawn (no shell), registering every child in the tracked-children registry so interrupts terminate the whole tree: `install(cwd)` for dependency installation, and `addPackages(packages, cwd, dev)` for feature adds (`npm install [-D]` / `pnpm add [-D]` / `yarn add [-D]`). When `--skip-install` is active, `FeatureService.installOrRecord()` replaces installs with registry lookups (`npm view <pkg> version`) that record `^<version>` entries in package.json.
 
 ### Feature registry (`src/features/`)
 
