@@ -1,3 +1,9 @@
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/natededev/devboiler-cli/main/assets/devboiler.svg" width="120" height="120" alt="devboiler logo" />
+
+</div>
+
 # devboiler
 
 devboiler creates a React + Vite + TypeScript project from the official `create-vite` template and removes its demo page, styles and assets, or adds one of the same extras to a project you already have.
