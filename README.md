@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/natedev/devboiler-cli/main/assets/devboiler.svg" width="120" height="120" alt="devboiler logo" />
+<img src="https://raw.githubusercontent.com/natededev/devboiler-cli/main/assets/devboiler.svg" width="120" height="120" alt="devboiler logo" />
 
 </div>
 
