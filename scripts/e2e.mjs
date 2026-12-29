@@ -6,7 +6,9 @@
  *   1. full scaffold — builds the CLI, packs it, installs the tarball into a
  *      throwaway prefix, scaffolds a project headlessly with every feature
  *      enabled (devboiler create e2e-app --yes --add-*), verifies the files,
- *      then runs `npm run build` and `npm run lint`.
+ *      then runs `npm run build` and `npm run lint`. `doctor --json` must
+ *      report no project problems, and must flag an added second lockfile with
+ *      exit code 1 without writing anything.
  *   2. add to an existing project — scaffolds `base` with `create base --yes`,
  *      checks that `add tailwind --dry-run` writes nothing, then runs
  *      `add tailwind --yes` and `add zustand --yes`, verifies the files, and
@@ -14,7 +16,8 @@
  *   3. AI-ready project — scaffolds `ai-app` with Tailwind, Zustand, and
  *      `--ai claude,gemini,copilot,cline`, verifies AGENTS.md and the tool
  *      files, then runs `add react-router --yes` and checks that AGENTS.md was
- *      refreshed with the router before building and linting again.
+ *      refreshed with the router before building and linting again. `doctor`
+ *      must then report the AI rules as up to date (no false positive).
  *
  * Any non-zero exit code fails the run. Needs network access (npm registry).
  * Kept separate from `npm test` because it is slow and hits the network.
@@ -444,11 +447,163 @@ function verifyStrictMode(projectDir) {
   console.log('[e2e] strict mode checks passed');
 }
 
+/** ANSI escape sequences, to prove `doctor --json` stdout stays plain JSON. */
+const ANSI_PATTERN = /\u001b\[[0-9;]*m/;
+
+/**
+ * Run `devboiler doctor --json` and return the parsed report plus exit code.
+ *
+ * Asserts the stdout contract: JSON only, no banner and no ANSI colours.
+ */
+function runDoctorJson(cliBin, projectDir, scenario) {
+  const result = spawn.sync(
+    process.execPath,
+    [cliBin, 'doctor', '--json'],
+    { cwd: projectDir, encoding: 'utf8' }
+  );
+  if (result.error) {
+    throw new Error(
+      `${scenario}: could not run "doctor --json": ${result.error.message}`
+    );
+  }
+  const stdout = result.stdout ?? '';
+  if (ANSI_PATTERN.test(stdout)) {
+    throw new Error(
+      `${scenario}: "doctor --json" printed ANSI escapes on stdout — stdout must be JSON only`
+    );
+  }
+  let report;
+  try {
+    report = JSON.parse(stdout);
+  } catch {
+    throw new Error(
+      `${scenario}: "doctor --json" did not print valid JSON.\nstdout: ${stdout}\nstderr: ${result.stderr ?? ''}`
+    );
+  }
+  return { report, status: result.status ?? 0 };
+}
+
+/** The five project checks of a doctor report. */
+function projectChecks(report) {
+  const checks = (report.checks ?? []).filter(
+    (check) => check.scope === 'project'
+  );
+  const expected = [
+    'project.ai-rules-outdated',
+    'project.ai-rules-markers',
+    'project.lockfiles',
+    'project.tailwind',
+    'project.alias',
+  ];
+  const ids = checks.map((check) => check.id);
+  for (const id of expected) {
+    if (!ids.includes(id)) {
+      throw new Error(`doctor report is missing the project check "${id}"`);
+    }
+  }
+  return checks;
+}
+
+/** Assert the status of one check, with a readable failure message. */
+function expectStatus(report, id, allowed, scenario) {
+  const check = (report.checks ?? []).find((entry) => entry.id === id);
+  if (!check) {
+    throw new Error(`${scenario}: doctor report has no check "${id}"`);
+  }
+  if (!allowed.includes(check.status)) {
+    throw new Error(
+      `${scenario}: check "${id}" reported "${check.status}" (expected ${allowed.join(
+        ' or '
+      )}): ${check.summary ?? ''}`
+    );
+  }
+  return check;
+}
+
+/**
+ * Prove `doctor` finds nothing wrong in a freshly generated project: exit 0,
+ * valid JSON, a project scope and no failing or unverified project checks.
+ */
+function verifyDoctorClean(cliBin, projectDir, scenario, expected) {
+  const { report, status } = runDoctorJson(cliBin, projectDir, scenario);
+
+  if (report.schemaVersion !== 1) {
+    throw new Error(`${scenario}: doctor report has an unexpected schemaVersion`);
+  }
+  if (report.project?.isViteReactProject !== true) {
+    throw new Error(`${scenario}: doctor did not detect a Vite + React project`);
+  }
+  for (const check of projectChecks(report)) {
+    if (check.status === 'fail' || check.status === 'could-not-check') {
+      throw new Error(
+        `${scenario}: doctor reported "${check.id}" as "${check.status}" in a freshly generated project (${check.summary})`
+      );
+    }
+  }
+  for (const [id, allowed] of Object.entries(expected)) {
+    expectStatus(report, id, allowed, scenario);
+  }
+  if (status !== 0) {
+    throw new Error(
+      `${scenario}: doctor exited with ${status} but reported no problem`
+    );
+  }
+  console.log(`[e2e] doctor reports a clean project (${scenario})`);
+}
+
+/**
+ * Prove `doctor` flags a second lockfile, exits 1 and still writes nothing.
+ */
+function verifyDoctorFindsLockfileConflict(cliBin, projectDir, scenario) {
+  const extraLockfile = path.join(projectDir, 'yarn.lock');
+  const tracked = ['package.json', 'vite.config.ts', 'src/index.css'];
+  const before = new Map(
+    tracked.map((relativePath) => [
+      relativePath,
+      fs.readFileSync(path.join(projectDir, relativePath)),
+    ])
+  );
+
+  fs.writeFileSync(extraLockfile, '# e2e extra lockfile\n');
+  try {
+    const { report, status } = runDoctorJson(cliBin, projectDir, scenario);
+    const lockfiles = expectStatus(
+      report,
+      'project.lockfiles',
+      ['fail'],
+      scenario
+    );
+    if (!lockfiles.fix || !lockfiles.fix.includes('yarn.lock')) {
+      throw new Error(
+        `${scenario}: the lockfile finding has no fix prompt naming yarn.lock`
+      );
+    }
+    if (status !== 1) {
+      throw new Error(
+        `${scenario}: doctor exited with ${status} for a failing project, expected 1`
+      );
+    }
+
+    for (const relativePath of tracked) {
+      const after = fs.readFileSync(path.join(projectDir, relativePath));
+      if (!after.equals(before.get(relativePath))) {
+        throw new Error(
+          `${scenario}: doctor changed "${relativePath}" — it must be read-only`
+        );
+      }
+    }
+    console.log('[e2e] doctor flags a lockfile conflict and writes nothing');
+  } finally {
+    fs.rmSync(extraLockfile, { force: true });
+  }
+}
+
 async function main() {
   console.log('[e2e] DevBoiler end-to-end smoke test');
   console.log(
     `[e2e] create-vite selector: ${process.env.DEVBOILER_CREATE_VITE?.trim() || '(pinned default)'}`
   );
+
   let tempRoot = '';
   try {
     // 1. Build the CLI from the current sources
@@ -497,6 +652,17 @@ async function main() {
     verifyStrictMode(generatedDir);
     await run('npm', ['run', 'build'], generatedDir);
     await run('npm', ['run', 'lint'], generatedDir);
+
+    // `doctor` must find nothing wrong in a freshly generated project, and it
+    // must report a second lockfile instead of guessing.
+    verifyDoctorClean(cliBin, generatedDir, 'create e2e-app', {
+      'project.ai-rules-outdated': ['not-applicable'],
+      'project.ai-rules-markers': ['not-applicable'],
+      'project.lockfiles': ['pass'],
+      'project.tailwind': ['pass'],
+      'project.alias': ['pass'],
+    });
+    verifyDoctorFindsLockfileConflict(cliBin, generatedDir, 'create e2e-app');
     console.log('[e2e] scenario 1 (full scaffold) passed');
 
     // 6. Scenario 2: add features to an existing plain project
@@ -553,6 +719,16 @@ async function main() {
     verifyAgentsRefresh(aiProjectDir);
     await run('npm', ['run', 'build'], aiProjectDir);
     await run('npm', ['run', 'lint'], aiProjectDir);
+
+    // The refreshed AGENTS.md must count as current for `doctor` (no false
+    // positive), together with Tailwind, the alias and the single lockfile.
+    verifyDoctorClean(cliBin, aiProjectDir, 'create ai-app', {
+      'project.ai-rules-outdated': ['pass'],
+      'project.ai-rules-markers': ['pass'],
+      'project.lockfiles': ['pass'],
+      'project.tailwind': ['pass'],
+      'project.alias': ['pass'],
+    });
     console.log('[e2e] scenario 3 (AI-ready project) passed');
 
     console.log(

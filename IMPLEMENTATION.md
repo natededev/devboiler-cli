@@ -30,7 +30,13 @@ devboiler-cli/
 │   │   ├── index.ts              # Barrel export
 │   │   ├── create.ts             # `create` command orchestration
 │   │   ├── add.ts                # `add` command wiring (flags, exit codes, Ctrl+C)
-│   │   └── doctor.ts             # `doctor` environment diagnostics
+│   │   └── doctor.ts             # `doctor` command wiring (environment + project report)
+│   ├── doctor/
+│   │   ├── index.ts              # Barrel export
+│   │   ├── projectChecks.ts      # The five read-only project checks + fix prompts
+│   │   ├── projectChecks.test.ts # Offline project-check tests
+│   │   ├── report.ts             # Report assembly, status counts, exit code
+│   │   └── report.test.ts        # Offline report tests
 │   ├── docs/
 │   │   └── MANIFEST.md           # Internal architecture manifest
 │   ├── features/
@@ -242,7 +248,7 @@ The shared generator for `devboiler add ai-rules` and `devboiler create --ai`.
 - **User-owned vs managed:** when a file is created, its title/intro (and `AGENTS.md`'s “Project overview” section with the placeholder) is written outside the markers and is never rewritten. Only Stack, Commands, Structure, Conventions, and Rules for the assistant are managed. Existing files without markers get just the managed block appended — no overview is added.
 - **Facts from the project:** package.json (React/Vite majors, TypeScript, Tailwind v4 and the Vite plugin, Zustand, React Router, Prettier/ESLint), tsconfig (`strict`, `@/*` paths), `vite.config.ts`, and existence checks for known folders/files. Commands list only the `dev`/`build`/`lint`/`format`/`test`/`preview` scripts that actually exist, using the detected package manager, and the `lint` line names the tool the command runs (`run oxlint`, `run ESLint`, or `run the linter`). The `@/` alias example only references `src/store/counterStore.ts` when that file exists, otherwise it states that `@/` maps to `src/`. Sections and bullets are omitted when the fact is absent.
 - **Managed block:** `applyManagedBlock()` returns `create` (missing file), `update` (replace only the marked region), `append` (no markers — keep user text and add the block), `unchanged` (idempotent re-runs), or `skipped` (broken markers). Broken means anything other than exactly one begin marker followed by exactly one end marker — only one of the two, duplicated blocks, or reversed order. A skipped file is returned byte-identical, the plan carries a `Warning:` note, and `--yes`/`--force` never change that. The block is written with the file's dominant line ending, so CRLF files keep CRLF. Content outside the markers is never rewritten.
-- **Auto-refresh:** `planAgentsRefresh()` overlays the pending `FeaturePlan` (packages plus created/modified file contents) on a `ProjectSnapshot`, regenerates `AGENTS.md`, and `mergePlans()` folds it into the feature’s plan. It only runs when `AGENTS.md` already contains a valid managed block; broken markers produce a warning note instead of a rewrite.
+- **Auto-refresh:** `planAgentsRefresh()` overlays the pending `FeaturePlan` (packages plus created/modified file contents) on a `ProjectSnapshot`, regenerates every instruction file that already has a valid managed block, and `mergePlans()` folds them into the feature’s plan. It only runs on files that already exist (nothing is created) and never on a hand-written file without markers; broken markers produce a warning note instead of a rewrite.
 - **Exit codes:** `add ai-rules` exits 1 with `Nothing was written: <paths> skipped because its devboiler markers are broken` when every target file is skipped. If at least one file is written and others are skipped, it exits 0 and prints the warnings for the skipped files.
 - **Create flow:** `writeAiRulesFiles()` plans against the finished project and applies through `applyPlan()`, so a failure rolls the files back through the same transaction used by `add`.
 
@@ -255,14 +261,39 @@ Two methods, both spawning through cross-spawn with `stdio: 'inherit'` (no shell
 
 When `--skip-install` is active, `FeatureService` swaps installs for `installOrRecord()`: each package's latest version is resolved through `npm view <pkg> version` and written as `^<version>` into the generated `package.json` under `dependencies` or `devDependencies` (a failed lookup throws a clear error, which triggers the standard rollback).
 
-## Doctor Command (`src/commands/doctor.ts`)
+## Doctor Command (`src/commands/doctor.ts` + `src/doctor/`)
 
-Checks the local environment and renders a dashboard-style summary:
+Checks the local environment, renders a dashboard-style summary, and — inside a Vite + React project — runs five read-only project checks:
 
 - **Checks (run concurrently via `Promise.all`):** Node.js version (must be `>= 22.18.0`), npm, git, pnpm, yarn.
-- **Mandatory checks:** Node.js and npm — any failure yields a hard error verdict. git, pnpm, and yarn are optional: a missing tool produces a soft warning that also shows the check's install URL (git is optional because `create` never needs it).
+- **Mandatory checks:** Node.js and npm — any failure yields a hard error verdict and exit code 1. git, pnpm, and yarn are optional: a missing tool produces a soft warning (`warn`) that also shows the check's install URL (git is optional because `create` never needs it).
 - Missing package managers are reported with their correct install URLs: `https://pnpm.io/installation`, `https://yarnpkg.com`, `https://www.npmjs.com`.
 - Binary discovery runs `where` on Windows and `which` elsewhere, and versions are read with `<binary> --version`; both are spawned through cross-spawn without a shell.
+
+### Project checks (`src/doctor/projectChecks.ts`)
+
+`runProjectChecks(root)` returns exactly five findings. The folder must have a readable `package.json` listing `react` and `vite` (the same `isViteReactProject()` gate as `add`); otherwise every check is `not-applicable` and doctor behaves exactly as it did in 1.3.x.
+
+| id | What it reads | Fails when |
+|---|---|---|
+| `project.ai-rules-outdated` | `planAiRulesFiles()` on the existing instruction files | a managed block would change (`update`) |
+| `project.ai-rules-markers` | `inspectManagedMarkers()` through the same plan | a file is `skipped` because its markers are broken |
+| `project.lockfiles` | `LOCKFILES` from `src/features/project.ts` | more than one lockfile exists |
+| `project.tailwind` | `findInstalledTailwindPackage()`, `findViteConfig()`, `locateStylesheet()`, `mainImportsStylesheet()` | Tailwind v4 is installed and the Vite plugin or the `@import "tailwindcss";` is missing |
+| `project.alias` | `TSCONFIG_CANDIDATES` and `findViteConfig()` read as text | `@/*` is in the tsconfig `paths` or `'@'` in Vite `resolve.alias`, but not both |
+
+Notes:
+
+- A hand-written `AGENTS.md` without markers (`append`) is not a finding, and a PostCSS Tailwind setup, `vite-tsconfig-paths` or a missing tsconfig are `not-applicable` rather than failures.
+- Read errors (EACCES, a directory where a file should be) surface as `could-not-check` with the error message; doctor never guesses.
+- Every failure carries a `fix` prompt for a coding agent. doctor itself writes nothing: no file, no install, no git command beyond the read-only probes above.
+
+### Report and exit codes (`src/doctor/report.ts`)
+
+- `buildDoctorReport()` assembles `{ schemaVersion: 1, project, checks, summary, error? }`; `doctorExitCode()` returns 1 when `summary.fail > 0` or `error` is set.
+- `--json` skips the banner, the spinner and every `console.log`/`console.error` line so stdout is pure JSON (`JSON.stringify(report, null, 2)`); a crash is still reported as JSON with `error`.
+- Statuses: `pass`, `warn`, `fail`, `could-not-check`, `not-applicable`. Only `fail` changes the exit code.
+
 
 ## Schemas (`src/schemas/index.ts`)
 
@@ -273,7 +304,7 @@ Checks the local environment and renders a dashboard-style summary:
 
 ## Types (`src/types/index.ts`)
 
-`PackageManager`, `FeatureFlags`, `CreateProjectConfig` (name / packageManager / skipInstall), `ProjectConfig` (config + feature flags), `DoctorCheckResult`.
+`PackageManager`, `FeatureFlags`, `CreateProjectConfig` (name / packageManager / skipInstall), `ProjectConfig` (config + feature flags), `DoctorCheckResult`, and the doctor report types: `DoctorCheckStatus` (`pass` / `warn` / `fail` / `could-not-check` / `not-applicable`), `DoctorCheckScope`, `DoctorFinding` (stable `id`, `status`, `summary`, optional `details` and `fix`), `DoctorProjectSummary`, `DoctorSummary` and `DoctorReport` (`schemaVersion: 1`).
 
 ## Utilities (`src/utils/`)
 
@@ -398,6 +429,7 @@ The README lists these in plain language under “What devboiler will not do”.
 | edit a config it cannot parse | A `vite.config.ts` without a plain `plugins: [...]` array is skipped and the lines to add are printed (`src/features/tailwind.ts`); an ESLint config without `export default`, or one that already has an `eslint.config.base.*`, is left alone (`src/features/eslint-prettier.ts`). Tests: “skips the Vite edit and prints manual steps when the config shape is unexpected”, “leaves a config without "export default" untouched and explains why”, “only prints instructions when no ESLint flat config exists”. |
 | restore `node_modules` after a failed run | It does not. Rollback restores files (including `package.json` and lockfiles) and deletes files the run created, then prints `package.json and lockfiles were restored; node_modules may need a re-install.` (`src/features/apply.ts`, `src/commands/add.ts`). |
 | run a git command that changes the repository | `devboiler doctor` reads `git --version` (`src/commands/doctor.ts`), and `add` only calls `git rev-parse --is-inside-work-tree` and `git status --porcelain` (`src/features/project.ts`); there is no commit, checkout, reset or push anywhere in `src/`. |
+| change the project while checking it | `doctor` only reads: `runProjectChecks()` uses `readPackageJson`, `findViteConfig`, `locateStylesheet`, `planAiRulesFiles` and `pathExists` (`src/doctor/projectChecks.ts`), never `fs.write*`, `applyPlan` or a package-manager spawn. Tests: “never changes a file” (tree snapshot before/after) and the E2E lockfile scenario (exit 1 with `package.json`, `vite.config.ts` and `src/index.css` byte-identical). |
 | send code or usage data anywhere | `src/` contains no HTTP client and no telemetry code; network traffic comes only from the package-manager processes it spawns (`npx`/`dlx`, installs, `npm view` for `--skip-install`). |
 | install anything globally | `create` runs `create-vite` through npx, `pnpm dlx` or `yarn dlx` (`src/services/ViteService.ts`), and `add` runs the project's package manager inside the project (`src/services/PackageManagerService.ts`). |
 

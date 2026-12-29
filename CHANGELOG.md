@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-29
+
+### Added
+- **`devboiler doctor` now checks the project as well as the machine.** Inside a Vite + React project it adds exactly five read-only checks; the existing Node.js, npm, pnpm, yarn and git checks are unchanged, and outside such a project doctor prints exactly what it printed in 1.3.x (the five checks are reported as `not-applicable` in `--json`).
+  1. `project.ai-rules-outdated` — the devboiler-managed block no longer matches the project. The expected content comes from the same planner `devboiler add ai-rules` uses (`planAiRulesFiles`), so the comparison is exact, and a file whose block is already current is never reported.
+  2. `project.ai-rules-markers` — a lone begin or end marker, duplicated blocks, or reversed order (`inspectManagedMarkers`), which is what makes `add ai-rules` skip a file.
+  3. `project.lockfiles` — more than one of `package-lock.json`, `pnpm-lock.yaml` and `yarn.lock` exists (`LOCKFILES`), so two installers can disagree about versions.
+  4. `project.tailwind` — Tailwind v4 is installed but `@tailwindcss/vite` is not registered or the entry stylesheet does not `@import "tailwindcss"`.
+  5. `project.alias` — `@/*` is declared in the tsconfig `paths` or `'@'` in Vite `resolve.alias`, but not in both.
+- **Every finding carries a plain explanation and a ready-to-paste fix prompt for a coding agent**, printed under the row and exposed as `fix` in the JSON report. doctor applies none of them: it writes no file, installs nothing and spawns no package manager.
+- **`devboiler doctor --json`** prints the full report (environment and project) as JSON and nothing else on stdout — no banner, no spinner, no colours. The payload has `schemaVersion`, `project` (`root`, `isViteReactProject`, `packageManager`), `checks[]` and `summary` counts, plus `error` when doctor itself crashes. Check ids are stable: `env.node`, `env.npm`, `env.pnpm`, `env.yarn`, `env.git`, `project.ai-rules-outdated`, `project.ai-rules-markers`, `project.lockfiles`, `project.tailwind`, `project.alias`. Statuses are `pass`, `warn`, `fail`, `could-not-check` and `not-applicable`.
+- **`could not check` instead of a guess.** A config that cannot be read (EACCES, a directory where the file should be, ...) is reported as `could-not-check`, and so is the Tailwind CSS side when `src/main.tsx` imports no stylesheet, because then the entry stylesheet cannot be confirmed. Configs are read as text, so tsconfig comments keep working.
+- **False-positive guards for legitimate setups:** a PostCSS Tailwind install (`tailwindcss` v3, or `@tailwindcss/postcss` with a postcss config) is `not-applicable` rather than "plugin missing"; `vite-tsconfig-paths` counts as declaring the alias in Vite; a hand-written `AGENTS.md` without devboiler markers is not "out of date"; a project without a tsconfig cannot have an alias mismatch.
+- 39 new unit tests (185 total): passing, failing and unreadable cases for each check, no false positives on freshly created projects with each feature, stable ids and order, a "never changes a file" snapshot test, and the JSON/exit-code contract.
+- **E2E now covers doctor.** Scenario 1 runs `doctor --json` on the fully featured app (every project check `pass` or `not-applicable`, exit 0), then adds a `yarn.lock` and asserts `project.lockfiles` becomes `fail`, exit code 1, a fix prompt naming the file, and that the project stayed byte-identical. Scenario 3 asserts the AI checks pass after `add react-router` refreshed `AGENTS.md`.
+
+### Changed
+- **`doctor` exit codes.** `0` when no check failed, `1` when at least one did. `warn` (a missing optional tool such as git or pnpm), `could-not-check` and `not-applicable` never change the exit code. Before 1.4.0 doctor always exited 0, even when a mandatory tool was missing.
+- **Vite config detection is no longer limited to `vite.config.ts`.** `tailwindFeature.detect()` and the doctor checks read `vite.config.ts`, `vite.config.mts`, `vite.config.js` and `vite.config.mjs` (`findViteConfig()`), so a renamed config is not reported as "missing". `add tailwind` still writes `vite.config.ts` only.
+- `TSCONFIG_CANDIDATES`, `LOCKFILE_MANAGERS`, `lockfileFor()` and `findInstalledTailwindPackage()` are exported so doctor reuses the exact detection `create`, `add` and the AI-rules generator already use.
+
+### Dependencies
+- `chalk` `^6.0.1` (was `^5.3.0`) and `ora` `^10.0.0` (was `^5.4.1`), plus `prettier` 3.10.3 (was 3.8.3, dev dependency).
+- Verified on Windows (win32, Node.js 24.24.0) after the upgrades: chalk 6 still auto-detects colour support (level 0 when stdout is a pipe — piped output carries no ANSI codes — and the usual SGR codes at level 1), every style used by the logger works (`red`/`green`/`yellow`/`blue`/`cyan`/`bold`/`dim`/`underline`/`whiteBright`), and ora 10 still renders frames for `spinner: 'dots'`, accepts `text` updates, `succeed`, `fail` and `stop`. Two visible changes on this platform: ora 10 falls back to the ASCII `line` spinner and log-symbols prints `√` instead of `✔` when Unicode support is not detected (non-TTY capture / no `WT_SESSION`), and ora 10 installs write hooks while a spinner runs, so doctor now uses one spinner for the whole run instead of two.
+
+### Fixed
+- **`add` now refreshes every devboiler-managed AI file, not only `AGENTS.md`.** `planAgentsRefresh()` used to regenerate `AGENTS.md` and leave the Cline mirror (`.clinerules/devboiler.md`, which carries the same generated facts) stale, so `doctor` would immediately report `.clinerules/devboiler.md` as out of date after a normal `add react-router`. It now re-plans every instruction file the project already has, through the shared `detectAiTargets()` probe, still creates nothing, still leaves hand-written files without markers alone, and still reports broken markers instead of rewriting them. New test: “refreshes every existing managed file, not only AGENTS.md”.
+- `AGENTS.md` refreshes and `doctor` agree on the package manager: both read the lockfile through `detectPackageManager()`, so a block generated after `add` is not immediately reported as out of date.
+
 ## [1.3.1] - 2026-12-27
 
 ### Changed

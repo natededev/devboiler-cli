@@ -8,7 +8,10 @@ import type { PackageJsonData, ProjectContext } from './types.js';
  * Lockfiles that identify the package manager, in the order the CLI checks
  * them. The first match wins; npm is the fallback when none exist.
  */
-const LOCKFILE_MANAGERS: Array<{ file: string; manager: PackageManager }> = [
+export const LOCKFILE_MANAGERS: ReadonlyArray<{
+  file: string;
+  manager: PackageManager;
+}> = [
   { file: 'package-lock.json', manager: 'npm' },
   { file: 'pnpm-lock.yaml', manager: 'pnpm' },
   { file: 'yarn.lock', manager: 'yarn' },
@@ -19,6 +22,14 @@ const LOCKFILE_MANAGERS: Array<{ file: string; manager: PackageManager }> = [
  * so a failed run can restore them.
  */
 export const LOCKFILES = LOCKFILE_MANAGERS.map((entry) => entry.file);
+
+/**
+ * The lockfile DevBoiler expects for a package manager. Used by
+ * `devboiler doctor` to say which file it detected the manager from.
+ */
+export function lockfileFor(manager: PackageManager): string | undefined {
+  return LOCKFILE_MANAGERS.find((entry) => entry.manager === manager)?.file;
+}
 
 /**
  * Detect the project's package manager from its lockfile, falling back to npm.
@@ -177,6 +188,46 @@ export async function mainImportsStylesheet(
   projectRoot: string
 ): Promise<boolean> {
   return (await findMainCssFile(projectRoot)) !== undefined;
+}
+
+/**
+ * Vite config files DevBoiler reads, in the order they are checked. `add` only
+ * ever writes `vite.config.ts`, but a project may store its config in any of
+ * these names, so read-only detection looks at all of them.
+ */
+export const VITE_CONFIG_CANDIDATES = [
+  'vite.config.ts',
+  'vite.config.mts',
+  'vite.config.js',
+  'vite.config.mjs',
+] as const;
+
+/**
+ * A Vite config that exists, with its project-relative (posix) path.
+ */
+export interface ViteConfigFile {
+  path: string;
+  content: string;
+}
+
+/**
+ * Read the first Vite config file that exists. Returns null when the project
+ * has none. Read errors (EACCES, a directory in its place, ...) are allowed to
+ * propagate so callers can report "could not check" instead of guessing.
+ */
+export async function findViteConfig(
+  projectRoot: string
+): Promise<ViteConfigFile | null> {
+  for (const candidate of VITE_CONFIG_CANDIDATES) {
+    const absolute = path.join(projectRoot, candidate);
+    if (await fs.pathExists(absolute)) {
+      return {
+        path: candidate,
+        content: await fs.readFile(absolute, 'utf-8'),
+      };
+    }
+  }
+  return null;
 }
 
 /**
