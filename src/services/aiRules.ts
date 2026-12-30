@@ -458,7 +458,8 @@ export interface ProjectFacts {
   files: Array<{ path: string; description: string }>;
 }
 
-const TSCONFIG_CANDIDATES = ['tsconfig.app.json', 'tsconfig.json'];
+/** tsconfig files that can own the compiler options, app config first. */
+export const TSCONFIG_CANDIDATES = ['tsconfig.app.json', 'tsconfig.json'];
 
 const PRETTIER_CONFIG_CANDIDATES = [
   '.prettierrc',
@@ -980,6 +981,36 @@ export async function planAiRulesFiles(
   return files;
 }
 
+/** Instruction files that already exist, and the tools they stand for. */
+export interface AiTargets {
+  /** Existing instruction files: AGENTS.md first, then the tool files. */
+  paths: string[];
+  /** Tools whose own file exists; `cursor` never has one. */
+  tools: AiTool[];
+}
+
+/**
+ * List the instruction files a project already has. Nothing is created: this is
+ * the read-only probe shared by `add`'s auto-refresh and `devboiler doctor`.
+ */
+export async function detectAiTargets(
+  snapshot: ProjectSnapshot
+): Promise<AiTargets> {
+  const paths: string[] = [];
+  const tools: AiTool[] = [];
+  if (await snapshot.exists(AGENTS_PATH)) {
+    paths.push(AGENTS_PATH);
+  }
+  for (const tool of AI_TOOL_IDS) {
+    const file = AI_TOOL_FILES[tool];
+    if (file !== null && (await snapshot.exists(file))) {
+      paths.push(file);
+      tools.push(tool);
+    }
+  }
+  return { paths, tools };
+}
+
 /**
  * Build the FeaturePlan for `devboiler add ai-rules` (and for `create --ai`).
  * Existing files are only ever modified inside the devboiler markers.
@@ -1040,66 +1071,56 @@ export async function buildAiRulesPlan(
 }
 
 /**
- * Re-generate AGENTS.md as part of another feature's plan. Returns null when
- * AGENTS.md does not exist or has no managed block — in that case the user has
- * not opted into generated AI rules and nothing is touched.
+ * Re-generate the devboiler-managed block of every instruction file the project
+ * already has, as part of another feature's plan.
+ *
+ * Returns null when there is nothing to do: no instruction file at all (the
+ * user has not opted into generated AI rules), only hand-written files without
+ * markers, or everything already current. Files with broken markers are
+ * reported instead of guessed at, and no file is ever created here.
  */
 export async function planAgentsRefresh(
   snapshot: ProjectSnapshot,
   applied: FeaturePlan
 ): Promise<FeaturePlan | null> {
-  const existing = await snapshot.readFile(AGENTS_PATH);
-  const markers = inspectManagedMarkers(existing);
-
-  // Broken or duplicated markers: do not guess which text is ours. Skip the
-  // file and surface a warning in the same preview/notes as the feature.
-  if (markers.state === 'broken') {
-    return {
-      featureId: 'ai-rules',
-      label: 'AI assistant rules',
-      packages: [],
-      creates: [],
-      modifies: [],
-      notes: [
-        `Warning: ${AGENTS_PATH} was not refreshed because its devboiler markers are broken (${markers.reason ?? 'unknown marker state'}). Fix or remove the markers, then run devboiler add ai-rules.`,
-      ],
-      skipped: [
-        {
-          path: AGENTS_PATH,
-          reason: markers.reason ?? 'unknown marker state',
-        },
-      ],
-    };
-  }
-
-  // No managed block at all: the user has not opted into generated AI rules.
-  if (markers.state !== 'valid') {
+  const targets = await detectAiTargets(snapshot);
+  if (targets.paths.length === 0) {
     return null;
   }
 
   const projected = overlaySnapshot(snapshot, applied);
-  const facts = await collectProjectFacts(projected);
-  const result = applyManagedBlock(
-    existing,
-    generateAgentsManagedContent(facts)
+  const files = (await planAiRulesFiles(projected, targets.tools)).filter(
+    (file) => targets.paths.includes(file.path)
   );
-  if (result.mode === 'unchanged') {
+
+  const changes = files.filter((file) => file.mode === 'update');
+  const broken = files.filter((file) => file.mode === 'skipped');
+  if (changes.length === 0 && broken.length === 0) {
     return null;
   }
 
+  const notes = broken.map(
+    (file) =>
+      `Warning: ${file.path} was not refreshed because its devboiler markers are broken (${file.reason ?? 'unknown marker state'}). Fix or remove the markers, then run devboiler add ai-rules.`
+  );
+  const skipped = broken.map((file) => ({
+    path: file.path,
+    reason: file.reason ?? 'unknown marker state',
+  }));
+
   return {
     featureId: 'ai-rules',
-    label: 'AI assistant rules refresh',
+    label:
+      changes.length > 0 ? 'AI assistant rules refresh' : 'AI assistant rules',
     packages: [],
     creates: [],
-    modifies: [
-      {
-        path: AGENTS_PATH,
-        before: existing ?? '',
-        after: result.content,
-      },
-    ],
-    notes: [],
+    modifies: changes.map((file) => ({
+      path: file.path,
+      before: file.existing ?? '',
+      after: file.content,
+    })),
+    notes,
+    ...(skipped.length > 0 ? { skipped } : {}),
   };
 }
 

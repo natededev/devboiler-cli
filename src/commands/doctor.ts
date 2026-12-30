@@ -7,7 +7,15 @@ import {
   MINIMUM_NODE_VERSION,
   isSupportedNodeVersion,
 } from '../utils/index.js';
-import type { DoctorCheckResult } from '../types/index.js';
+import {
+  ENVIRONMENT_CHECK_IDS,
+  buildDoctorReport,
+  doctorExitCode,
+  environmentFinding,
+  projectVerdict,
+  runProjectChecks,
+} from '../doctor/index.js';
+import type { DoctorCheckResult, DoctorFinding } from '../types/index.js';
 
 /**
  * Display the doctor ASCII banner
@@ -22,29 +30,84 @@ function displayDoctorBanner(): void {
 }
 
 /**
- * Render a single check result with a context-aware indicator.
- * Mandatory checks use ✓ (green) / ✗ (red).
- * Optional checks use ✓ (green) / ! (yellow) and surface the check's real
- * message (which carries the install URL) instead of a generic label.
+ * Indicator glyph for a finding. Pass/fail/warn keep the glyphs doctor has
+ * always used; `?` marks a check that could not run, `·` one that does not
+ * apply to this project.
  */
-function renderCheck(
-  result: DoctorCheckResult,
-  mandatory: boolean
-): void {
-  if (result.passed) {
-    console.log(
-      `  ${chalk.green('✓')}  ${chalk.bold(result.name)}  ${chalk.green(result.message)}`
-    );
-  } else if (mandatory) {
-    console.log(
-      `  ${chalk.red('✗')}  ${chalk.bold(result.name)}  ${chalk.red(result.message)}`
-    );
-  } else {
-    // Optional tool missing — surface the check's message (which carries
-    // the install URL) instead of discarding it behind a generic label
-    console.log(
-      `  ${chalk.yellow('!')}  ${chalk.bold(result.name)}  ${chalk.yellow(result.message)} ${chalk.dim('(optional)')}`
-    );
+function indicator(finding: DoctorFinding): string {
+  switch (finding.status) {
+    case 'pass':
+      return chalk.green('✓');
+    case 'warn':
+      return chalk.yellow('!');
+    case 'fail':
+      return chalk.red('✗');
+    case 'could-not-check':
+      return chalk.yellow('?');
+    case 'not-applicable':
+      return chalk.dim('·');
+  }
+}
+
+/** Paint a summary in the colour of its status. */
+function paint(finding: DoctorFinding, text: string): string {
+  switch (finding.status) {
+    case 'pass':
+      return chalk.green(text);
+    case 'warn':
+    case 'could-not-check':
+      return chalk.yellow(text);
+    case 'fail':
+      return chalk.red(text);
+    case 'not-applicable':
+      return chalk.dim(text);
+  }
+}
+
+/** Trailing hint that explains a non-pass, non-fail row. */
+function hint(finding: DoctorFinding): string {
+  switch (finding.status) {
+    case 'warn':
+      return ` ${chalk.dim('(optional)')}`;
+    case 'could-not-check':
+      return ` ${chalk.dim('(could not check)')}`;
+    case 'not-applicable':
+      return ` ${chalk.dim('(not applicable)')}`;
+    default:
+      return '';
+  }
+}
+
+/**
+ * Render a single check row with a context-aware indicator.
+ * Mandatory environment checks use ✓ (green) / ✗ (red); optional ones use
+ * ! (yellow) and keep the check's real message (which carries the install URL).
+ */
+function renderCheck(finding: DoctorFinding): void {
+  console.log(
+    `  ${indicator(finding)}  ${chalk.bold(finding.name)}  ${paint(
+      finding,
+      finding.summary
+    )}${hint(finding)}`
+  );
+  for (const detail of finding.details ?? []) {
+    console.log(`     ${chalk.dim(detail)}`);
+  }
+}
+
+/**
+ * Render a ready-to-paste fix prompt. Doctor never applies these itself: the
+ * prompt is for the user to hand to a coding agent.
+ */
+function renderFixPrompt(fix: string): void {
+  console.log('');
+  console.log(`  ${chalk.cyan('Fix prompt')} ${chalk.dim('(paste into your coding agent)')}`);
+  for (const line of fix.split('\n')) {
+    if (line.length === 0) {
+      console.log(`  ${chalk.dim('│')}`);
+      continue;
+    }
+    console.log(`  ${chalk.dim('│')} ${line}`);
   }
 }
 
@@ -154,25 +217,56 @@ async function checkGit(): Promise<DoctorCheckResult> {
 const MANDATORY_CHECKS = new Set(['Node.js', 'npm']);
 
 /**
- * Render the final dashboard of all check results.
- * Only mandatory failures trigger the final error banner.
+ * The environment checks with their stable report ids. They run concurrently
+ * and never look at the project.
  */
-function renderDashboard(results: DoctorCheckResult[]): void {
+const ENVIRONMENT_CHECKS: Array<{
+  id: (typeof ENVIRONMENT_CHECK_IDS)[keyof typeof ENVIRONMENT_CHECK_IDS];
+  run(): Promise<DoctorCheckResult>;
+}> = [
+  { id: ENVIRONMENT_CHECK_IDS.node, run: checkNodeVersion },
+  { id: ENVIRONMENT_CHECK_IDS.npm, run: () => checkPackageManager('npm') },
+  { id: ENVIRONMENT_CHECK_IDS.pnpm, run: () => checkPackageManager('pnpm') },
+  { id: ENVIRONMENT_CHECK_IDS.yarn, run: () => checkPackageManager('yarn') },
+  { id: ENVIRONMENT_CHECK_IDS.git, run: checkGit },
+];
+
+/**
+ * Run the environment checks and map them to report rows: a missing mandatory
+ * tool is a `fail`, a missing optional one a `warn` — the distinction the
+ * dashboard has always made.
+ */
+async function runEnvironmentChecks(): Promise<DoctorFinding[]> {
+  return Promise.all(
+    ENVIRONMENT_CHECKS.map(async (check) => {
+      const result = await check.run();
+      return environmentFinding(
+        check.id,
+        result,
+        MANDATORY_CHECKS.has(result.name)
+      );
+    })
+  );
+}
+
+/**
+ * Render the prerequisites dashboard and its verdict. The wording is unchanged
+ * from previous releases, so `doctor` reads the same outside a project.
+ */
+function renderDashboard(findings: DoctorFinding[]): void {
   logger.header('System Prerequisites');
 
-  for (const result of results) {
-    renderCheck(result, MANDATORY_CHECKS.has(result.name));
+  for (const finding of findings) {
+    renderCheck(finding);
   }
 
   console.log('');
 
-  // Determine verdict based solely on mandatory checks
-  const mandatoryFailed = results.some(
-    (r) => MANDATORY_CHECKS.has(r.name) && !r.passed
+  const mandatoryFailed = findings.some(
+    (finding) => finding.status === 'fail'
   );
-
-  const optionalMissing = results.filter(
-    (r) => !MANDATORY_CHECKS.has(r.name) && !r.passed
+  const optionalMissing = findings.filter(
+    (finding) => finding.status === 'warn'
   );
 
   if (mandatoryFailed) {
@@ -192,46 +286,129 @@ function renderDashboard(results: DoctorCheckResult[]): void {
 }
 
 /**
- * Doctor command implementation
- * Runs system diagnostic checks to verify the local environment
- * has the proper tooling for DevBoiler scaffolding.
+ * Render the project dashboard: one row per check, then the fix prompts for the
+ * failed ones, then the project verdict.
+ *
+ * The verdict comes from `projectVerdict()`, so a check doctor could not run is
+ * never reported as a pass: the last line says how many could not be checked.
+ *
+ * Outside a Vite + React project nothing is printed at all, which is exactly
+ * what `doctor` did before 1.4.0.
+ */
+function renderProjectDashboard(
+  findings: DoctorFinding[],
+  isViteReactProject: boolean
+): void {
+  if (!isViteReactProject) {
+    return;
+  }
+
+  logger.header('Project Checks');
+
+  for (const finding of findings) {
+    renderCheck(finding);
+  }
+
+  for (const finding of findings) {
+    if (finding.status === 'fail' && finding.fix) {
+      renderFixPrompt(finding.fix);
+    }
+  }
+
+  console.log('');
+
+  const verdict = projectVerdict(findings);
+  if (verdict.level === 'error') {
+    logger.error(verdict.message);
+  } else if (verdict.level === 'warning') {
+    logger.warning(verdict.message);
+  } else {
+    logger.success(verdict.message);
+  }
+
+  console.log('');
+}
+
+/**
+ * Doctor command implementation.
+ *
+ * Runs two groups of read-only checks and reports them together:
+ * - environment: Node.js, npm, pnpm, yarn, git (unchanged since 1.3.x)
+ * - project: the five checks in `src/doctor/projectChecks.ts`, only inside a
+ *   Vite + React project
+ *
+ * `--json` prints the report and nothing else on stdout. In both modes doctor
+ * exits 1 when at least one check failed and 0 when there were no problems.
  */
 export function doctorCommand(program: Command): void {
   program
     .command('doctor')
-    .description('Check system prerequisites for running DevBoiler')
-    .action(async () => {
+    .description(
+      'Check system prerequisites and, inside a Vite + React project, the project itself'
+    )
+    .option('--json', 'print a machine-readable report (stdout is JSON only)')
+    .action(async (options: { json?: boolean }) => {
+      const asJson = options?.json === true;
       const spinner = createSpinner();
 
       try {
-        displayDoctorBanner();
+        // In --json mode nothing may reach stdout before the payload, so the
+        // banner and the spinner are skipped entirely.
+        if (!asJson) {
+          displayDoctorBanner();
+          spinner.start('Checking system prerequisites...');
+        }
 
-        spinner.start('Checking system prerequisites...');
+        const environmentFindings = await runEnvironmentChecks();
+        const project = await runProjectChecks(process.cwd());
 
-        // Run all diagnostic checks in parallel
-        const [nodeCheck, npmCheck, pnpmCheck, yarnCheck, gitCheck] =
-          await Promise.all([
-            checkNodeVersion(),
-            checkPackageManager('npm'),
-            checkPackageManager('pnpm'),
-            checkPackageManager('yarn'),
-            checkGit(),
-          ]);
+        const report = buildDoctorReport({
+          project: {
+            root: process.cwd(),
+            isViteReactProject: project.isViteReactProject,
+            packageManager: project.packageManager,
+          },
+          checks: [...environmentFindings, ...project.findings],
+        });
+        process.exitCode = doctorExitCode(report);
 
-        spinner.succeed('Prerequisites checked');
+        if (asJson) {
+          process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+          return;
+        }
 
-        // Render the beautiful dashboard
-        renderDashboard([nodeCheck, npmCheck, pnpmCheck, yarnCheck, gitCheck]);
+        spinner.succeed(
+          project.isViteReactProject
+            ? 'Prerequisites and project checked'
+            : 'Prerequisites checked'
+        );
+
+        renderDashboard(environmentFindings);
+        renderProjectDashboard(project.findings, project.isViteReactProject);
       } catch (error) {
-        spinner.fail('Doctor check failed');
-
-        const errorMessage =
+        const message =
           error instanceof Error
             ? error.message
             : 'An unexpected error occurred';
 
-        logger.error(`Doctor diagnostics encountered an error: ${errorMessage}`);
-        process.exit(1);
+        if (asJson) {
+          const report = buildDoctorReport({
+            project: {
+              root: process.cwd(),
+              isViteReactProject: false,
+              packageManager: null,
+            },
+            checks: [],
+            error: message,
+          });
+          process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+          process.exitCode = doctorExitCode(report);
+          return;
+        }
+
+        spinner.fail('Doctor check failed');
+        logger.error(`Doctor diagnostics encountered an error: ${message}`);
+        process.exitCode = 1;
       }
     });
 }

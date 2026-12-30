@@ -6,9 +6,14 @@ import type {
   FeatureDefinition,
   FeaturePlan,
   FeaturePresence,
+  PackageJsonData,
   ProjectContext,
 } from './types.js';
-import { locateStylesheet, mainImportsStylesheet } from './project.js';
+import {
+  findViteConfig,
+  locateStylesheet,
+  mainImportsStylesheet,
+} from './project.js';
 
 const PACKAGES = ['tailwindcss', '@tailwindcss/vite'];
 
@@ -73,9 +78,22 @@ export function injectTailwindPlugin(config: string): VitePatchResult {
 }
 
 function hasTailwindPackage(project: ProjectContext): string | undefined {
+  return findInstalledTailwindPackage(project.packageJson);
+}
+
+/**
+ * Tailwind package that is listed in package.json — `tailwindcss` or the
+ * native Vite plugin — or undefined when Tailwind is not installed.
+ *
+ * Shared with `devboiler doctor`, which has to tell "Tailwind is not used"
+ * apart from "Tailwind is used but not wired up".
+ */
+export function findInstalledTailwindPackage(
+  packageJson: PackageJsonData
+): string | undefined {
   const all = {
-    ...(project.packageJson.dependencies ?? {}),
-    ...(project.packageJson.devDependencies ?? {}),
+    ...(packageJson.dependencies ?? {}),
+    ...(packageJson.devDependencies ?? {}),
   };
   return PACKAGES.find((pkg) => pkg in all);
 }
@@ -91,15 +109,12 @@ async function detect(
     };
   }
 
-  const viteConfigPath = path.join(project.root, 'vite.config.ts');
-  if (await fs.pathExists(viteConfigPath)) {
-    const content = await fs.readFile(viteConfigPath, 'utf-8');
-    if (content.includes('@tailwindcss/vite')) {
-      return {
-        present: true,
-        detail: 'vite.config.ts already registers @tailwindcss/vite',
-      };
-    }
+  const viteConfig = await findViteConfig(project.root);
+  if (viteConfig && viteConfig.content.includes('@tailwindcss/vite')) {
+    return {
+      present: true,
+      detail: `${viteConfig.path} already registers @tailwindcss/vite`,
+    };
   }
 
   return { present: false, detail: 'Tailwind CSS is not configured' };

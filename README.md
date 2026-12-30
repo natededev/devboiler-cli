@@ -118,13 +118,47 @@ The generated block is built from what the project actually contains (during `ad
 - **Conventions** — only what is configured, for example the `@/` alias or the Tailwind plugin.
 - **Rules for the assistant** — run the build and lint before declaring a task done, do not add dependencies without asking, do not edit lockfiles by hand, keep changes small.
 
-**Refreshing.** Re-run `devboiler add ai-rules` to regenerate the files. Adding any other feature also refreshes an existing `AGENTS.md` block (when the file has a valid one) in the same preview, confirmation and transaction.
+**Refreshing.** Re-run `devboiler add ai-rules` to regenerate the files. Adding any other feature also refreshes every devboiler-managed block that already exists (`AGENTS.md` and the tool files, when they have a valid one) in the same preview, confirmation and transaction — so the Cline mirror and `AGENTS.md` never drift apart.
 
 **Editing safely.** A generated file is split by `<!-- devboiler:begin -->` and `<!-- devboiler:end -->`. Everything outside those markers belongs to you: the title, the intro, and the `AGENTS.md` "Project overview" section are written once and never touched again. Everything between the markers is generated and replaced on refresh.
 
 - A file without markers gets the block appended at the end; your text is not rewritten.
 - A file with broken markers (one marker missing, duplicated blocks, or reversed order) is left byte-identical, reported with a warning, and skipped. When every target file is skipped this way, the command exits with code 1.
 - `--yes` and `--force` do not change how the markers are handled.
+
+## Check a project with `doctor`
+
+`devboiler doctor` checks the machine (Node.js, npm, pnpm, yarn, git) and — when the current folder is a Vite + React project — five things about the project itself:
+
+| Check | Passes when |
+| --- | --- |
+| AI rules up to date | every devboiler-managed block matches what `add ai-rules` would write for the project as it is now |
+| AI rule markers | each instruction file has exactly one `<!-- devboiler:begin -->` / `<!-- devboiler:end -->` pair |
+| Single lockfile | at most one of `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` exists |
+| Tailwind wiring | Tailwind v4 is installed, `@tailwindcss/vite` is registered in the Vite config, and the entry stylesheet imports Tailwind |
+| Alias in sync | `@/` is declared in both the `tsconfig` `paths` and Vite `resolve.alias` — or in neither |
+
+The lockfile prompt never picks a package manager for you. When `package.json` declares one (`"packageManager": "pnpm@9.1.0"`), the prompt keeps that manager's lockfile and deletes the others; when it does not, the prompt tells your agent to ask which package manager you want **before** deleting any lockfile and to record the answer in `package.json`. A lockfile that happens to exist — `package-lock.json`, for example — is not treated as a choice.
+
+Each finding comes with a plain explanation and a ready-to-paste prompt for a coding agent. doctor never fixes anything itself: it writes no file, installs nothing, and only runs the read-only probes it needs (`where`/`which` and `--version`).
+
+When a config cannot be read reliably the check says `could not check` instead of guessing — an unreadable `vite.config.ts`, for example, or a project whose `src/main.tsx` imports no stylesheet, so the entry stylesheet cannot be confirmed. A Tailwind setup that deliberately uses PostCSS (`tailwindcss` v3, or `@tailwindcss/postcss`) is reported as not applicable rather than flagged, and so is a project that resolves `@/` through `vite-tsconfig-paths`. In that case the last line of the report says how many project checks could not be checked (`1 of 5 project checks could not be checked`) — doctor never counts them as passes.
+
+```bash
+devboiler doctor            # human-readable report with fix prompts
+devboiler doctor --json     # machine-readable report (stdout is JSON only)
+```
+
+The JSON payload has a stable shape: `schemaVersion`, `project` (`root`, `isViteReactProject`, `packageManager`), `checks[]` and `summary` counts. Every check carries a stable `id`, a `scope`, a `status`, a `name` and a `summary`; project findings also carry `details` and a `fix` prompt.
+
+| ids | scope |
+| --- | --- |
+| `env.node`, `env.npm`, `env.pnpm`, `env.yarn`, `env.git` | environment |
+| `project.ai-rules-outdated`, `project.ai-rules-markers`, `project.lockfiles`, `project.tailwind`, `project.alias` | project |
+
+Statuses are `pass`, `warn` (a missing optional tool), `fail`, `could-not-check` and `not-applicable`. Outside a Vite + React project the five project checks are reported as `not-applicable`, and the human-readable output is exactly what it was in 1.3.x.
+
+**Exit codes:** `0` when there are no problems, `1` when at least one check failed. `warn`, `could-not-check` and `not-applicable` do not change the exit code — doctor fails only for problems it could verify.
 
 ## What devboiler will not do
 
@@ -134,6 +168,7 @@ The generated block is built from what the project actually contains (during `ad
 - **Change your own text in the AI files.** Only the text between the `<!-- devboiler:begin -->` and `<!-- devboiler:end -->` markers is generated; everything outside them is yours. A file with broken markers is left byte-identical.
 - **Edit a config it cannot parse.** A `vite.config.ts` without a plain `plugins: [...]` array is skipped and the lines to add are printed; an ESLint config without `export default`, or one that already has an `eslint.config.base.*`, is left alone.
 - **Restore `node_modules` after a failed run.** A rollback restores the files it changed (including `package.json` and the lockfiles) and deletes the files the run created, then prints that `node_modules` may need a re-install.
+- **Change anything when it checks a project.** `devboiler doctor` writes no file, installs nothing and spawns no package manager: it reads the project and prints findings with fix prompts for you (or your agent) to apply.
 - **Run a git command that changes your repository.** The only git commands it runs are `git --version`, `git rev-parse --is-inside-work-tree` and `git status --porcelain` — none of them change anything: there is no commit, checkout, reset or push.
 - **Send your code or usage data anywhere.** There is no HTTP client and no telemetry; network traffic comes only from the package-manager processes it spawns.
 - **Install anything globally.** `create` runs `create-vite` through npx, `pnpm dlx` or `yarn dlx`, and `add` runs your project's package manager inside the project.
@@ -148,7 +183,7 @@ Each of these, with the function that enforces it and the tests that cover it, i
 | `devboiler create [name] --yes` | scaffold without prompts (npm unless `-p`, no features unless a flag is passed) |
 | `devboiler add <feature>` | add one feature to an existing Vite + React project |
 | `devboiler add ai-rules` | generate `AGENTS.md` and the selected tool files |
-| `devboiler doctor` | check Node.js, npm, pnpm, yarn and git |
+| `devboiler doctor` | check Node.js, npm, pnpm, yarn and git, plus five project checks inside a Vite + React project (`--json` for a machine-readable report) |
 
 ### `create`
 
@@ -178,12 +213,18 @@ Passing any `--add-*` flag also skips the feature prompts; features you do not n
 
 `devboiler -v` prints the version and `devboiler <command> --help` prints the flags above.
 
+### `doctor`
+
+| Flag | Description |
+| --- | --- |
+| `--json` | print the report as JSON and nothing else on stdout (exit code is unchanged) |
+
 ### Exit codes
 
 | Code | Meaning |
 | --- | --- |
-| `0` | the run succeeded, the feature was already present or there was nothing to write, you declined the confirmation, or it was a dry run |
-| `1` | invalid options or values, not a Vite + React project, unknown feature, unsupported Node.js version, a failed run (after rollback), or every AI target skipped because of broken markers |
+| `0` | the run succeeded, the feature was already present or there was nothing to write, you declined the confirmation, it was a dry run, or `doctor` found no problem |
+| `1` | invalid options or values, not a Vite + React project, unknown feature, unsupported Node.js version, a failed run (after rollback), every AI target skipped because of broken markers, or a failing `doctor` check |
 | `130` | Ctrl+C or SIGTERM during `create` or `add` (after cleanup or rollback) |
 
 ## Requirements

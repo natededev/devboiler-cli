@@ -23,22 +23,26 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
 
 ## 2. Command Reference Registry
 
-### `devboiler doctor`
+### `devboiler doctor [--json]`
 
-**Description:** Validates host machine prerequisites to guarantee problem-free scaffolding execution before initiating code generation.
+**Description:** Validates host machine prerequisites (`--json` for a machine-readable report) and, inside a Vite + React project, runs five read-only project checks.
 
-- **Execution Protocol:** all system binary queries run concurrently via asynchronous `Promise.all` handlers; each result carries `{ name, passed, message }`.
+- **Execution Protocol:** all system binary queries run concurrently via asynchronous `Promise.all` handlers; each result is mapped to a report row `{ id, scope, status, name, summary }`.
 - **Cross-Platform Mapping:** binaries are located with `where` on Windows and `which` on Unix/macOS.
 - **Evaluated System Layers:**
   | Metric | Requirement | Failure Action |
   |---|---|---|
-  | Node.js runtime | `>= 22.18.0` | Mandatory. Triggers hard error if unmet. |
-  | Git installation | Globally discoverable | Optional (`create` never needs git). Soft warning with install URL. |
-  | `npm` binary | Globally discoverable | Mandatory. Triggers hard error if unmet. |
+  | Node.js runtime | `>= 22.18.0` | Mandatory (`fail`). |
+  | Git installation | Globally discoverable | Optional (`warn`). Soft warning with install URL. |
+  | `npm` binary | Globally discoverable | Mandatory (`fail`). |
   | `pnpm` binary | Optional | Soft warning with install URL. |
   | `yarn` binary | Optional | Soft warning with install URL. |
 
 - Missing package managers are reported with their real install URLs: `https://pnpm.io/installation` (pnpm), `https://yarnpkg.com` (yarn), `https://www.npmjs.com` (npm).
+- **Project checks** (`src/doctor/projectChecks.ts`, only when `package.json` lists `react` and `vite`): managed `AGENTS.md`/tool block outdated, broken devboiler markers, more than one package-manager lockfile, Tailwind installed without the Vite plugin or the CSS import, and the `@/` alias declared in only one of tsconfig/Vite. Every finding carries a plain summary, optional `details` and a ready-to-paste `fix` prompt; doctor never writes anything.
+- **Lockfile prompt:** the manager is taken from the `packageManager` field of `package.json` only. With it, the prompt keeps that lockfile; without it, the prompt asks the agent to ask the user which package manager to use before deleting any lockfile. A lockfile that exists is never read as a choice.
+- **Statuses:** `pass`, `warn`, `fail`, `could-not-check` (a config could not be read, so doctor does not guess), `not-applicable` (nothing to check). Exit code `1` when any check is `fail`, `0` otherwise. The closing line comes from `projectVerdict()` and says `N of M project checks could not be checked` whenever one is `could-not-check` — an unverified check is never reported as a pass.
+- **`--json`** prints the report (`schemaVersion`, `project`, `checks[]`, `summary`, optional `error`) as JSON and nothing else on stdout; the banner, spinner and colours are skipped in that mode.
 
 ### `devboiler create [name]`
 
@@ -68,7 +72,7 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
 - **`--skip-install`:** packages are not installed; their latest versions are resolved via `npm view` and recorded in the correct package.json section, matching the create flow.
 - **`ai-rules` feature:** `--tools` accepts `claude`, `gemini`, `copilot`, `cline`, `cursor`, or `all`. `detect()` plans the files and reports "already present" only when the managed content is current. `plan()` creates missing files and modifies existing ones through the managed-block rules below; `cursor` adds no file and is reported in the notes. Without `--tools` and `--yes`, a multi-select prompt picks the tools; with `--yes` the default is Claude. If every target is skipped because of broken markers, the command exits non-zero; partial skips keep exit 0 and print warnings.
 - **Managed block:** every generated file wraps its facts in `<!-- devboiler:begin -->` / `<!-- devboiler:end -->`. The user-owned part (the `AGENTS.md` title, intro, and Project overview placeholder, plus each tool file's intro) is written only when the file is created and stays outside the markers. Re-runs replace only the marked region; a file without markers gets the block appended; identical content produces no diff. Broken markers — only one of the pair, duplicated blocks, or reversed order — make the file `skipped`: it is left byte-identical, the plan carries a warning, and `--yes`/`--force` do not override it. Blocks use the file's dominant line ending (CRLF stays CRLF).
-- **Auto-refresh:** after planning any other feature, `runAdd` overlays the pending plan (packages and file contents) onto a project snapshot, regenerates an existing `AGENTS.md` managed block from the projected state, and merges it into the same preview, confirmation, transaction, and rollback. No managed block means no refresh; broken markers mean a warning instead of a refresh.
+- **Auto-refresh:** after planning any other feature, `runAdd` overlays the pending plan (packages and file contents) onto a project snapshot and regenerates every existing managed block (`AGENTS.md` and the tool files) from the projected state, then merges them into the same preview, confirmation, transaction, and rollback. Files without a managed block are untouched, nothing is created, and broken markers mean a warning instead of a refresh.
 
 ---
 

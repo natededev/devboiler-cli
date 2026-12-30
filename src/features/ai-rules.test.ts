@@ -846,6 +846,37 @@ describe('AGENTS.md auto-refresh', () => {
     expect(after).toContain('src/router.tsx');
   });
 
+  it('refreshes every existing managed file, not only AGENTS.md', async () => {
+    const projectPath = path.join(tempDir, 'refresh-all');
+    await scaffoldSimpleProject(projectPath);
+    const project = await loadProjectContext(projectPath);
+    const plan = await aiRulesFeature.plan({
+      ...project,
+      aiTools: ['claude', 'cline'],
+    });
+    await applyPlan({ projectRoot: projectPath, plan, packageManager: 'npm' });
+
+    const clinerulesPath = path.join(projectPath, '.clinerules/devboiler.md');
+    expect(await fs.readFile(clinerulesPath, 'utf-8')).not.toContain(
+      'React Router'
+    );
+
+    const result = await runAdd({
+      projectRoot: projectPath,
+      featureId: 'react-router',
+      yes: true,
+      output: () => undefined,
+      installPackages: vi.fn(async () => undefined),
+    });
+
+    expect(result.status).toBe('applied');
+    const agents = await fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8');
+    const clinerules = await fs.readFile(clinerulesPath, 'utf-8');
+    expect(agents).toContain('React Router');
+    expect(clinerules).toContain('React Router');
+    expect(clinerules).toContain('createBrowserRouter');
+  });
+
   it('does nothing when AGENTS.md has no managed block', async () => {
     const projectPath = path.join(tempDir, 'no-block');
     await scaffoldSimpleProject(projectPath);
