@@ -9,6 +9,7 @@ import {
 } from './projectChecks.js';
 import type { ProjectCheckOutcome } from './projectChecks.js';
 import { writeAiRulesFiles } from '../features/ai-rules.js';
+import { projectVerdict } from './report.js';
 import type { DoctorCheckStatus, DoctorFinding } from '../types/index.js';
 
 // ---------------------------- fixtures ----------------------------
@@ -415,13 +416,85 @@ describe('runProjectChecks — lockfiles', () => {
 
     const outcome = await runProjectChecks(projectPath);
     const lockfiles = finding(outcome, PROJECT_CHECK_IDS.lockfiles);
+    const details = lockfiles.details?.join(' ') ?? '';
 
     expect(lockfiles.status).toBe('fail');
     expect(lockfiles.summary).toContain('package-lock.json');
     expect(lockfiles.summary).toContain('yarn.lock');
-    expect(lockfiles.fix).toContain('- yarn.lock');
-    expect(lockfiles.fix).toContain('npm install');
+    // Neither the row nor the prompt may claim a manager was chosen: the only
+    // lockfile-based detection is the JSON field / the AI-rules generator.
+    expect(details).toContain('no "packageManager" field');
+    expect(details).not.toContain('devboiler currently detects');
+    expect(lockfiles.fix).toContain('Ask me which package manager');
+    expect(lockfiles.fix).toContain(
+      'Do not infer it from the lockfile names'
+    );
+    expect(lockfiles.fix).toContain('- package-lock.json (npm)');
+    expect(lockfiles.fix).toContain('- yarn.lock (yarn)');
+    expect(lockfiles.fix).not.toContain('I want to use');
+    expect(lockfiles.fix).not.toContain('`npm install`');
+    // `project.packageManager` keeps reporting the lockfile detection shared
+    // with `add`; the fix prompt is the part that must not assume it.
     expect(outcome.packageManager).toBe('npm');
+  });
+
+  it('keeps the lockfile of the manager package.json declares', async () => {
+    const projectPath = await scaffoldPlainProject({
+      'package.json': packageJsonFixture({ packageManager: 'pnpm@10.4.1' }),
+      'package-lock.json': '{}\n',
+      'pnpm-lock.yaml': 'lockfileVersion: 9.0\n',
+      'yarn.lock': '# yarn\n',
+    });
+
+    const outcome = await runProjectChecks(projectPath);
+    const lockfiles = finding(outcome, PROJECT_CHECK_IDS.lockfiles);
+    const details = lockfiles.details?.join(' ') ?? '';
+
+    expect(lockfiles.status).toBe('fail');
+    expect(details).toContain('"packageManager": "pnpm@10.4.1"');
+    expect(details).toContain('pnpm is the package manager this project wants');
+    expect(lockfiles.fix).toContain('so I want to use pnpm');
+    expect(lockfiles.fix).toContain('Keep pnpm-lock.yaml');
+    expect(lockfiles.fix).toContain('- package-lock.json');
+    expect(lockfiles.fix).toContain('- yarn.lock');
+    expect(lockfiles.fix).toContain('`pnpm install`');
+    expect(lockfiles.fix).not.toContain('`npm install`');
+    expect(lockfiles.fix).not.toContain('Ask me which package manager');
+  });
+
+  it('asks which manager to create when the declared one has no lockfile', async () => {
+    const projectPath = await scaffoldPlainProject({
+      'package.json': packageJsonFixture({ packageManager: 'pnpm@10.4.1' }),
+      'package-lock.json': '{}\n',
+      'yarn.lock': '# yarn\n',
+    });
+
+    const outcome = await runProjectChecks(projectPath);
+    const lockfiles = finding(outcome, PROJECT_CHECK_IDS.lockfiles);
+
+    expect(lockfiles.status).toBe('fail');
+    expect(lockfiles.fix).toContain('so I want to use pnpm');
+    expect(lockfiles.fix).toContain('- package-lock.json');
+    expect(lockfiles.fix).toContain('- yarn.lock');
+    expect(lockfiles.fix).toContain(
+      'pnpm-lock.yaml is created from package.json'
+    );
+    expect(lockfiles.fix).not.toContain('Keep');
+  });
+
+  it('asks the user when packageManager names a manager devboiler does not support', async () => {
+    const projectPath = await scaffoldPlainProject({
+      'package.json': packageJsonFixture({ packageManager: 'bun@1.1.0' }),
+      'package-lock.json': '{}\n',
+      'pnpm-lock.yaml': 'lockfileVersion: 9.0\n',
+    });
+
+    const outcome = await runProjectChecks(projectPath);
+    const lockfiles = finding(outcome, PROJECT_CHECK_IDS.lockfiles);
+
+    expect(lockfiles.status).toBe('fail');
+    expect(lockfiles.fix).toContain('Ask me which package manager');
+    expect(lockfiles.fix).not.toContain('bun install');
   });
 
   it('passes with exactly one lockfile', async () => {
@@ -710,5 +783,28 @@ describe('runProjectChecks — outside a project and unreadable configs', () => 
     expect(finding(outcome, PROJECT_CHECK_IDS.alias).summary).toContain(
       'could not be read'
     );
+  });
+
+  it('never claims the project checks passed when one could not be checked', async () => {
+    // The Vite plugin is registered, but nothing confirms the CSS side: that
+    // is a `could-not-check`, so the verdict must not say everything passed.
+    const projectPath = await scaffoldPlainProject({
+      'package.json': packageJsonFixture({
+        devDependencies: TAILWIND_DEV_DEPENDENCIES,
+      }),
+      'vite.config.ts': VITE_CONFIG_TAILWIND,
+      'src/main.tsx': MAIN_TSX.replace("import './index.css';\n", ''),
+    });
+
+    const outcome = await runProjectChecks(projectPath);
+    const verdict = projectVerdict(outcome.findings);
+
+    expect(statusOf(outcome, PROJECT_CHECK_IDS.tailwind)).toBe(
+      'could-not-check'
+    );
+    expect(failingIds(outcome)).toEqual([]);
+    expect(verdict.level).toBe('warning');
+    expect(verdict.message).toContain('1 of 5 project checks could not be checked');
+    expect(verdict.message).not.toContain('passed');
   });
 });

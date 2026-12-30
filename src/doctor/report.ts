@@ -108,3 +108,54 @@ export function buildDoctorReport(input: {
 export function doctorExitCode(report: DoctorReport): number {
   return report.summary.fail > 0 || report.error !== undefined ? 1 : 0;
 }
+
+/**
+ * The verdict line that closes the project dashboard. The level decides how the
+ * command paints it: green for success, yellow for a warning, red for an error.
+ */
+export interface DoctorVerdict {
+  level: 'success' | 'warning' | 'error';
+  message: string;
+}
+
+/**
+ * Last line of the project dashboard.
+ *
+ * A check doctor could not run is never presented as a pass: as soon as one
+ * project check is `could-not-check`, the verdict says how many of them could
+ * not be checked instead of claiming the checks passed. The exit code stays 0
+ * (`doctorExitCode`), because doctor did not verify a problem.
+ */
+export function projectVerdict(findings: DoctorFinding[]): DoctorVerdict {
+  const total = findings.length;
+  const failed = findings.filter(
+    (finding) => finding.status === 'fail'
+  ).length;
+  const unchecked = findings.filter(
+    (finding) => finding.status === 'could-not-check'
+  ).length;
+
+  if (failed > 0) {
+    const uncheckedPart =
+      unchecked === 0
+        ? ''
+        : ` and ${unchecked} of ${total} could not be checked`;
+    return {
+      level: 'error',
+      message: `${failed} project check${
+        failed === 1 ? '' : 's'
+      } failed${uncheckedPart} — doctor changed nothing; hand each fix prompt above to your coding agent.`,
+    };
+  }
+
+  if (unchecked > 0) {
+    return {
+      level: 'warning',
+      message: `${unchecked} of ${total} project check${
+        total === 1 ? '' : 's'
+      } could not be checked — see the rows marked "could not check"; doctor does not count them as passes.`,
+    };
+  }
+
+  return { level: 'success', message: 'Project checks passed!' };
+}

@@ -11,6 +11,7 @@ import {
 } from '../services/aiRules.js';
 import {
   LOCKFILES,
+  LOCKFILE_MANAGERS,
   VITE_CONFIG_CANDIDATES,
   detectPackageManager,
   findViteConfig,
@@ -142,7 +143,7 @@ export async function runProjectChecks(
   const findings: DoctorFinding[] = [
     aiRulesOutdated,
     aiRulesMarkers,
-    await lockfileCheck(root, packageManager),
+    await lockfileCheck(root, packageJson.data),
     await tailwindCheck(root, packageJson.data),
     await aliasCheck(root, packageJson.data),
   ];
@@ -351,22 +352,99 @@ async function aiRulesChecks(
   return [outdatedFinding, markersFinding];
 }
 
-/** Fix prompt for the lockfile conflict: keep one, delete the rest. */
+/** A `packageManager` field doctor can act on, with its raw value. */
+interface DeclaredPackageManager {
+  manager: PackageManager;
+  /** The raw field value, e.g. `pnpm@9.1.0`. */
+  declared: string;
+}
+
+/**
+ * The managers devboiler supports, i.e. the names a `packageManager` field may
+ * use with an optional `@version` suffix.
+ */
+const KNOWN_PACKAGE_MANAGERS: readonly PackageManager[] = [
+  'npm',
+  'pnpm',
+  'yarn',
+];
+
+/**
+ * The `packageManager` field of package.json (`"pnpm@9.1.0"`). It is the only
+ * thing that declares which package manager a project wants.
+ *
+ * A missing field, a value that is not a string, and a manager devboiler does
+ * not support all return null: there is then no declaration to act on, so the
+ * caller asks the user instead of guessing.
+ */
+function declaredPackageManager(
+  packageJson: PackageJsonData
+): DeclaredPackageManager | null {
+  const value = packageJson['packageManager'];
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const declared = value.trim();
+  const [name] = declared.split('@');
+  const manager = KNOWN_PACKAGE_MANAGERS.find((known) => known === name);
+  return manager === undefined ? null : { manager, declared };
+}
+
+/** `package-lock.json (npm)`: one lockfile with the manager that owns it. */
+function lockfileLabel(file: string): string {
+  const manager = LOCKFILE_MANAGERS.find(
+    (entry) => entry.file === file
+  )?.manager;
+  return manager === undefined ? file : `${file} (${manager})`;
+}
+
+/**
+ * Fix prompt for the lockfile conflict.
+ *
+ * The prompt never assumes a package manager from a lockfile: only the
+ * `packageManager` field of package.json decides which lockfile stays. Without
+ * that field the agent has to ask the user before it deletes any lockfile —
+ * package-lock.json existing is not a decision the user made.
+ */
 function lockfileFix(
   found: string[],
-  packageManager: PackageManager,
-  keep: string
+  declared: DeclaredPackageManager | null,
+  keep: string | null
 ): string {
+  const header = `This project has more than one package manager lockfile: ${found.join(', ')}.`;
+
+  if (declared === null) {
+    return [
+      header,
+      '',
+      'package.json has no "packageManager" field, so which package manager this project should use is not decided. Do not infer it from the lockfile names: having package-lock.json does not mean npm is the right choice.',
+      '',
+      'Before you delete anything:',
+      '1. Ask me which package manager this project should use (npm, pnpm or yarn), and wait for my answer.',
+      '2. Only then delete the lockfiles of the managers I did not choose:',
+      ...found.map((file) => `   - ${lockfileLabel(file)}`),
+      '3. Run `<the package manager I chose> install` once so its lockfile matches package.json.',
+      '4. Record my choice as "packageManager": "<manager>@<version>" in package.json, so the next run does not have to ask again.',
+      '5. Do not hand-edit lockfile contents, and do not add a second lockfile back.',
+    ].join('\n');
+  }
+
   const remove = found.filter((file) => file !== keep);
+  const target =
+    lockfileFor(declared.manager) ?? `${declared.manager} lockfile`;
   return [
-    `This project has more than one package manager lockfile: ${found.join(', ')}.`,
+    header,
     '',
-    `I want to use ${packageManager} (devboiler detects it from ${keep}), so:`,
-    '1. Delete the lockfiles of the package managers I do not use:',
+    `package.json declares "packageManager": "${declared.declared}", so I want to use ${declared.manager}:`,
+    keep === null
+      ? '1. Delete the lockfiles that belong to the other package managers:'
+      : `1. Keep ${keep} and delete the lockfiles that belong to the other package managers:`,
     ...remove.map((file) => `   - ${file}`),
-    `2. Run \`${packageManager} install\` once so ${keep} matches package.json.`,
+    keep === null
+      ? `2. Run \`${declared.manager} install\` once so ${target} is created from package.json.`
+      : `2. Run \`${declared.manager} install\` once so ${keep} matches package.json.`,
     '3. Do not hand-edit lockfile contents, and do not add a second lockfile back.',
-    '4. Tell me if you think another package manager is the right one instead of changing it on your own.',
+    `4. Do not switch package managers on your own: if ${declared.manager} is not what I want, ask me before changing anything.`,
   ].join('\n');
 }
 
@@ -374,10 +452,14 @@ function lockfileFix(
  * Check 3: more than one package manager lockfile. `LOCKFILES` is the same
  * list `add` uses to pick the package manager, so doctor reports exactly the
  * files devboiler itself looks at.
+ *
+ * The row and its fix prompt name a package manager only when package.json
+ * declares one with `packageManager`; doctor never infers it from the
+ * lockfiles that happen to exist.
  */
 async function lockfileCheck(
   root: string,
-  packageManager: PackageManager
+  packageJson: PackageJsonData
 ): Promise<DoctorFinding> {
   const id = PROJECT_CHECK_IDS.lockfiles;
 
@@ -412,18 +494,30 @@ async function lockfileCheck(
     );
   }
 
-  const detected = lockfileFor(packageManager) ?? onlyLockfile ?? '';
+  const declared = declaredPackageManager(packageJson);
+  const declaredLockfile =
+    declared === null ? null : (lockfileFor(declared.manager) ?? null);
+  const keep =
+    declaredLockfile !== null && found.includes(declaredLockfile)
+      ? declaredLockfile
+      : null;
+
+  const details = [`Lockfiles found: ${found.join(', ')}`];
+  if (declared === null) {
+    details.push(
+      'package.json has no "packageManager" field, so doctor does not assume which package manager you want — the lockfiles alone are not a choice.'
+    );
+  } else {
+    details.push(
+      `package.json declares "packageManager": "${declared.declared}", so ${declared.manager} is the package manager this project wants.`
+    );
+  }
+
   return projectFinding(
     id,
     'fail',
     `${found.join(', ')} are all present. More than one package manager lockfile means two installers can disagree about which dependency versions the project uses.`,
-    {
-      details: [
-        `Lockfiles found: ${found.join(', ')}`,
-        `devboiler currently detects ${packageManager} from ${detected}.`,
-      ],
-      fix: lockfileFix(found, packageManager, detected),
-    }
+    { details, fix: lockfileFix(found, declared, keep) }
   );
 }
 

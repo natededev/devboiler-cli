@@ -138,9 +138,11 @@ The generated block is built from what the project actually contains (during `ad
 | Tailwind wiring | Tailwind v4 is installed, `@tailwindcss/vite` is registered in the Vite config, and the entry stylesheet imports Tailwind |
 | Alias in sync | `@/` is declared in both the `tsconfig` `paths` and Vite `resolve.alias` — or in neither |
 
+The lockfile prompt never picks a package manager for you. When `package.json` declares one (`"packageManager": "pnpm@9.1.0"`), the prompt keeps that manager's lockfile and deletes the others; when it does not, the prompt tells your agent to ask which package manager you want **before** deleting any lockfile and to record the answer in `package.json`. A lockfile that happens to exist — `package-lock.json`, for example — is not treated as a choice.
+
 Each finding comes with a plain explanation and a ready-to-paste prompt for a coding agent. doctor never fixes anything itself: it writes no file, installs nothing, and only runs the read-only probes it needs (`where`/`which` and `--version`).
 
-When a config cannot be read reliably the check says `could not check` instead of guessing — an unreadable `vite.config.ts`, for example, or a project whose `src/main.tsx` imports no stylesheet, so the entry stylesheet cannot be confirmed. A Tailwind setup that deliberately uses PostCSS (`tailwindcss` v3, or `@tailwindcss/postcss`) is reported as not applicable rather than flagged, and so is a project that resolves `@/` through `vite-tsconfig-paths`.
+When a config cannot be read reliably the check says `could not check` instead of guessing — an unreadable `vite.config.ts`, for example, or a project whose `src/main.tsx` imports no stylesheet, so the entry stylesheet cannot be confirmed. A Tailwind setup that deliberately uses PostCSS (`tailwindcss` v3, or `@tailwindcss/postcss`) is reported as not applicable rather than flagged, and so is a project that resolves `@/` through `vite-tsconfig-paths`. In that case the last line of the report says how many project checks could not be checked (`1 of 5 project checks could not be checked`) — doctor never counts them as passes.
 
 ```bash
 devboiler doctor            # human-readable report with fix prompts

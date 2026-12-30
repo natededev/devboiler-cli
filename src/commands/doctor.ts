@@ -12,6 +12,7 @@ import {
   buildDoctorReport,
   doctorExitCode,
   environmentFinding,
+  projectVerdict,
   runProjectChecks,
 } from '../doctor/index.js';
 import type { DoctorCheckResult, DoctorFinding } from '../types/index.js';
@@ -288,6 +289,9 @@ function renderDashboard(findings: DoctorFinding[]): void {
  * Render the project dashboard: one row per check, then the fix prompts for the
  * failed ones, then the project verdict.
  *
+ * The verdict comes from `projectVerdict()`, so a check doctor could not run is
+ * never reported as a pass: the last line says how many could not be checked.
+ *
  * Outside a Vite + React project nothing is printed at all, which is exactly
  * what `doctor` did before 1.4.0.
  */
@@ -305,33 +309,21 @@ function renderProjectDashboard(
     renderCheck(finding);
   }
 
-  const failed = findings.filter((finding) => finding.status === 'fail');
-  const unchecked = findings.filter(
-    (finding) => finding.status === 'could-not-check'
-  );
-
-  for (const finding of failed) {
-    if (finding.fix) {
+  for (const finding of findings) {
+    if (finding.status === 'fail' && finding.fix) {
       renderFixPrompt(finding.fix);
     }
   }
 
   console.log('');
 
-  if (failed.length > 0) {
-    logger.error(
-      `${failed.length} project check${
-        failed.length === 1 ? '' : 's'
-      } failed — doctor changed nothing; hand each fix prompt above to your coding agent.`
-    );
-  } else if (unchecked.length > 0) {
-    logger.warning(
-      `${unchecked.length} project check${
-        unchecked.length === 1 ? '' : 's'
-      } could not be completed — see the rows marked "could not check".`
-    );
+  const verdict = projectVerdict(findings);
+  if (verdict.level === 'error') {
+    logger.error(verdict.message);
+  } else if (verdict.level === 'warning') {
+    logger.warning(verdict.message);
   } else {
-    logger.success('Project checks passed!');
+    logger.success(verdict.message);
   }
 
   console.log('');

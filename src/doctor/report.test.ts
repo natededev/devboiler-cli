@@ -4,6 +4,7 @@ import {
   buildDoctorReport,
   doctorExitCode,
   environmentFinding,
+  projectVerdict,
   summarize,
 } from './report.js';
 import type { DoctorFinding, DoctorProjectSummary } from '../types/index.js';
@@ -144,6 +145,69 @@ describe('buildDoctorReport', () => {
 
     expect(report.error).toBe('boom');
     expect(report.summary.total).toBe(0);
+  });
+});
+
+describe('projectVerdict', () => {
+  it('says the checks passed when nothing is wrong', () => {
+    const verdict = projectVerdict([
+      finding(),
+      finding({ id: 'a', status: 'not-applicable' }),
+    ]);
+
+    expect(verdict.level).toBe('success');
+    expect(verdict.message).toBe('Project checks passed!');
+  });
+
+  it('says how many checks could not be checked instead of claiming a pass', () => {
+    const verdict = projectVerdict([
+      finding(),
+      finding({ id: 'a', status: 'not-applicable' }),
+      finding({ id: 'b', status: 'could-not-check' }),
+    ]);
+
+    expect(verdict.level).toBe('warning');
+    expect(verdict.message).toContain('1 of 3 project checks could not be checked');
+    expect(verdict.message).toContain('could not check');
+    expect(verdict.message).not.toContain('passed');
+  });
+
+  it('keeps the unverified count when a different check failed', () => {
+    const verdict = projectVerdict([
+      finding({ id: 'a', status: 'fail' }),
+      finding({ id: 'b', status: 'could-not-check' }),
+      finding({ id: 'c', status: 'could-not-check' }),
+      finding({ id: 'd', status: 'pass' }),
+    ]);
+
+    expect(verdict.level).toBe('error');
+    expect(verdict.message).toContain('1 project check failed');
+    expect(verdict.message).toContain('2 of 4 could not be checked');
+    expect(verdict.message).not.toContain('passed');
+  });
+
+  it('reports a failure without an unchecked clause when every check ran', () => {
+    const verdict = projectVerdict([
+      finding({ id: 'a', status: 'fail' }),
+      finding({ id: 'b', status: 'pass' }),
+    ]);
+
+    expect(verdict.level).toBe('error');
+    expect(verdict.message).toContain('1 project check failed');
+    expect(verdict.message).not.toContain('could not be checked');
+  });
+
+  it('does not change the exit code for an unverified check', () => {
+    const report = buildDoctorReport({
+      project: PROJECT,
+      checks: [
+        finding({ id: 'a', status: 'could-not-check' }),
+        finding({ id: 'b', status: 'pass' }),
+      ],
+    });
+
+    expect(doctorExitCode(report)).toBe(0);
+    expect(projectVerdict(report.checks).level).toBe('warning');
   });
 });
 

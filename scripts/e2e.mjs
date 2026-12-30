@@ -7,8 +7,9 @@
  *      throwaway prefix, scaffolds a project headlessly with every feature
  *      enabled (devboiler create e2e-app --yes --add-*), verifies the files,
  *      then runs `npm run build` and `npm run lint`. `doctor --json` must
- *      report no project problems, and must flag an added second lockfile with
- *      exit code 1 without writing anything.
+ *      report no project problems, must flag an added second lockfile with
+ *      exit code 1 without writing anything, and must report an unverifiable
+ *      check as `could not be checked` (exit 0) instead of claiming a pass.
  *   2. add to an existing project — scaffolds `base` with `create base --yes`,
  *      checks that `add tailwind --dry-run` writes nothing, then runs
  *      `add tailwind --yes` and `add zustand --yes`, verifies the files, and
@@ -578,6 +579,31 @@ function verifyDoctorFindsLockfileConflict(cliBin, projectDir, scenario) {
         `${scenario}: the lockfile finding has no fix prompt naming yarn.lock`
       );
     }
+
+    // The prompt may only name a package manager when package.json declares
+    // one; otherwise it has to send the agent to the user first.
+    const packageJson = JSON.parse(
+      fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8')
+    );
+    if (typeof packageJson.packageManager === 'string') {
+      if (!lockfiles.fix.includes('packageManager')) {
+        throw new Error(
+          `${scenario}: the lockfile fix prompt ignores the packageManager field`
+        );
+      }
+    } else {
+      if (!lockfiles.fix.includes('Ask me which package manager')) {
+        throw new Error(
+          `${scenario}: the lockfile fix prompt must tell the agent to ask which package manager to use before deleting a lockfile`
+        );
+      }
+      if (lockfiles.fix.includes('I want to use npm')) {
+        throw new Error(
+          `${scenario}: the lockfile fix prompt assumes npm because package-lock.json exists`
+        );
+      }
+    }
+
     if (status !== 1) {
       throw new Error(
         `${scenario}: doctor exited with ${status} for a failing project, expected 1`
@@ -595,6 +621,65 @@ function verifyDoctorFindsLockfileConflict(cliBin, projectDir, scenario) {
     console.log('[e2e] doctor flags a lockfile conflict and writes nothing');
   } finally {
     fs.rmSync(extraLockfile, { force: true });
+  }
+}
+
+/**
+ * Prove `doctor` never claims every project check passed when one could not be
+ * checked, and that it still exits 0 for it.
+ *
+ * Tailwind stays wired through the Vite plugin, but the stylesheet import is
+ * taken away, so the CSS side cannot be confirmed: `project.tailwind` becomes
+ * `could-not-check` and the human verdict has to say how many checks could not
+ * be checked.
+ */
+function verifyDoctorUnverifiedVerdict(cliBin, projectDir, scenario) {
+  const mainPath = path.join(projectDir, 'src', 'main.tsx');
+  const cssPath = path.join(projectDir, 'src', 'index.css');
+  const mainBefore = fs.readFileSync(mainPath, 'utf8');
+  const cssBefore = fs.readFileSync(cssPath, 'utf8');
+  const cssImport = /^\s*import\s+['"][^'"]+\.css['"];?\s*$/;
+
+  fs.writeFileSync(
+    mainPath,
+    mainBefore
+      .split(/\r?\n/)
+      .filter((line) => !cssImport.test(line))
+      .join('\n')
+  );
+  fs.writeFileSync(cssPath, cssBefore.replace('@import "tailwindcss";', ''));
+
+  try {
+    const { report, status } = runDoctorJson(cliBin, projectDir, scenario);
+    expectStatus(report, 'project.tailwind', ['could-not-check'], scenario);
+    if (status !== 0) {
+      throw new Error(
+        `${scenario}: doctor exited with ${status} for a check it could not run, expected 0`
+      );
+    }
+
+    const human = spawn.sync(process.execPath, [cliBin, 'doctor'], {
+      cwd: projectDir,
+      encoding: 'utf8',
+    });
+    const plain = `${human.stdout ?? ''}${human.stderr ?? ''}`.replace(
+      ANSI_PATTERN,
+      ''
+    );
+    if (!plain.includes('could not be checked')) {
+      throw new Error(
+        `${scenario}: doctor did not say how many project checks could not be checked:\n${plain}`
+      );
+    }
+    if (plain.includes('Project checks passed')) {
+      throw new Error(
+        `${scenario}: doctor claimed every project check passed although one could not be checked`
+      );
+    }
+    console.log('[e2e] doctor reports an unverified check without a pass claim');
+  } finally {
+    fs.writeFileSync(mainPath, mainBefore);
+    fs.writeFileSync(cssPath, cssBefore);
   }
 }
 
@@ -663,6 +748,7 @@ async function main() {
       'project.alias': ['pass'],
     });
     verifyDoctorFindsLockfileConflict(cliBin, generatedDir, 'create e2e-app');
+    verifyDoctorUnverifiedVerdict(cliBin, generatedDir, 'create e2e-app');
     console.log('[e2e] scenario 1 (full scaffold) passed');
 
     // 6. Scenario 2: add features to an existing plain project

@@ -40,7 +40,8 @@ DevBoiler operates as a zero-bloat, programmatic orchestration framework. Instea
 
 - Missing package managers are reported with their real install URLs: `https://pnpm.io/installation` (pnpm), `https://yarnpkg.com` (yarn), `https://www.npmjs.com` (npm).
 - **Project checks** (`src/doctor/projectChecks.ts`, only when `package.json` lists `react` and `vite`): managed `AGENTS.md`/tool block outdated, broken devboiler markers, more than one package-manager lockfile, Tailwind installed without the Vite plugin or the CSS import, and the `@/` alias declared in only one of tsconfig/Vite. Every finding carries a plain summary, optional `details` and a ready-to-paste `fix` prompt; doctor never writes anything.
-- **Statuses:** `pass`, `warn`, `fail`, `could-not-check` (a config could not be read, so doctor does not guess), `not-applicable` (nothing to check). Exit code `1` when any check is `fail`, `0` otherwise.
+- **Lockfile prompt:** the manager is taken from the `packageManager` field of `package.json` only. With it, the prompt keeps that lockfile; without it, the prompt asks the agent to ask the user which package manager to use before deleting any lockfile. A lockfile that exists is never read as a choice.
+- **Statuses:** `pass`, `warn`, `fail`, `could-not-check` (a config could not be read, so doctor does not guess), `not-applicable` (nothing to check). Exit code `1` when any check is `fail`, `0` otherwise. The closing line comes from `projectVerdict()` and says `N of M project checks could not be checked` whenever one is `could-not-check` — an unverified check is never reported as a pass.
 - **`--json`** prints the report (`schemaVersion`, `project`, `checks[]`, `summary`, optional `error`) as JSON and nothing else on stdout; the banner, spinner and colours are skipped in that mode.
 
 ### `devboiler create [name]`

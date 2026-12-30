@@ -9,5 +9,7 @@ export {
   buildDoctorReport,
   doctorExitCode,
   environmentFinding,
+  projectVerdict,
   summarize,
 } from './report.js';
+export type { DoctorVerdict } from './report.js';

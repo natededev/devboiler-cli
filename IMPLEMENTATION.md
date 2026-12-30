@@ -285,8 +285,10 @@ Checks the local environment, renders a dashboard-style summary, and — inside 
 Notes:
 
 - A hand-written `AGENTS.md` without markers (`append`) is not a finding, and a PostCSS Tailwind setup, `vite-tsconfig-paths` or a missing tsconfig are `not-applicable` rather than failures.
+- `project.lockfiles` names a package manager only when `package.json` declares one with `packageManager` (`"pnpm@9.1.0"`, an unsupported value counts as none). With a declaration the fix prompt keeps that manager's lockfile and deletes the others; without one it tells the agent to ask the user before deleting anything. The row says which case applies — doctor never infers a choice from a lockfile that exists.
 - Read errors (EACCES, a directory where a file should be) surface as `could-not-check` with the error message; doctor never guesses.
 - Every failure carries a `fix` prompt for a coding agent. doctor itself writes nothing: no file, no install, no git command beyond the read-only probes above.
+- The last line of the dashboard comes from `projectVerdict()` (`src/doctor/report.ts`): `fail` wins, then `could-not-check` (`N of M project checks could not be checked`), otherwise "Project checks passed!". An unverified check is never counted as a pass, and never changes the exit code.
 
 ### Report and exit codes (`src/doctor/report.ts`)
 
