@@ -370,7 +370,16 @@ first), and builds + lints both projects.
 
 ### Development
 
-`typescript` v5, `@types/node`, `@types/fs-extra`, `@types/prompts`, `@types/cross-spawn`, `eslint` v8 + `@typescript-eslint/*`, `rimraf`, `prettier` v3.
+`typescript` v5, `@types/node`, `@types/fs-extra`, `@types/prompts`, `@types/cross-spawn`, `eslint` v8 + `@typescript-eslint/*` v8, `vitest` v5 and the `vite` peer it requires (v8), `rimraf` v6, `prettier` v3.
+
+`npm audit` and `npm audit --omit=dev` report no vulnerabilities. The dev-only
+advisories that used to be deferred here needed three breaking majors — `vitest`
+3 → 5 (`tinypool`, `@vitest/mocker`), `rimraf` 5 → 6 (`glob`, `minimatch`) and
+`@typescript-eslint/*` 7 → 8 (`minimatch`) — and were fixed by upgrading those
+packages directly. `npm audit fix --force` is never the way to get there: it
+changes majors without running the build, typecheck, lint and test suites.
+Vitest 5 no longer bundles Vite, so `vite` is an explicit dev dependency; it is
+the same Vite the tests run against.
 
 ### Packaging
 

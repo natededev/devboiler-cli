@@ -60,14 +60,15 @@
     "@types/fs-extra": "^11.0.4",
     "@types/node": "^22.20.8",
     "@types/prompts": "^2.4.9",
-    "@typescript-eslint/eslint-plugin": "^7.18.0",
-    "@typescript-eslint/parser": "^7.18.0",
+    "@typescript-eslint/eslint-plugin": "^8.76.0",
+    "@typescript-eslint/parser": "^8.76.0",
     "eslint": "^8.57.0",
     "prettier": "^3.3.3",
-    "rimraf": "^5.0.5",
+    "rimraf": "^6.1.5",
     "ts-node": "^10.9.2",
     "typescript": "^5.6.2",
-    "vitest": "^3.2.7"
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   },
   "files": [
     "dist",
