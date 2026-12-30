@@ -327,6 +327,19 @@ npm run format        # prettier --write src/**/*.ts
 npm pack              # Build the installable tarball
 ```
 
+### The CLI's own `tsconfig.json`
+
+The build is ESM end to end: `"type": "module"` in `package.json`, `module` and
+`moduleResolution` set to `NodeNext`, `target` ES2022, strict mode on.
+
+Two settings that used to be listed there are deliberately absent:
+`esModuleInterop` and `allowSyntheticDefaultImports` are deprecated as of
+TypeScript 7.0 (they are always enabled), and `NodeNext` already implies both, so
+adding them back would only bring the editor's "This compiler option is
+deprecated" warning back. Do not wait for the build to catch it: TypeScript 5.9.x
+accepts both silently, so only a TypeScript 7 editor and the tsconfig JSON schema
+flag them.
+
 ### Local end-to-end testing
 
 ```bash
@@ -360,17 +373,26 @@ first), and builds + lints both projects.
 
 | Package | Purpose |
 |---------|---------|
-| `chalk` (v5, ESM) | Colored terminal output |
+| `chalk` (v6, ESM) | Colored terminal output |
 | `commander` (v12) | CLI framework |
 | `cross-spawn` (v7) | Spawns package managers/create-vite without a shell (resolves Windows `.cmd` shims, keeps space-containing paths intact, avoids DEP0190) |
 | `fs-extra` (v11) | Enhanced file system operations |
-| `ora` (v5) | Loading spinners |
+| `ora` (v10) | Loading spinners |
 | `prompts` (v2) | Interactive prompts |
 | `zod` (v4) | Schema validation |
 
 ### Development
 
-`typescript` v5, `@types/node`, `@types/fs-extra`, `@types/prompts`, `@types/cross-spawn`, `eslint` v8 + `@typescript-eslint/*`, `rimraf`, `prettier` v3.
+`typescript` v5, `@types/node`, `@types/fs-extra`, `@types/prompts`, `@types/cross-spawn`, `eslint` v8 + `@typescript-eslint/*` v8, `vitest` v5 and the `vite` peer it requires (v8), `rimraf` v6, `prettier` v3.
+
+`npm audit` and `npm audit --omit=dev` report no vulnerabilities. The dev-only
+advisories that used to be deferred here needed three breaking majors — `vitest`
+3 → 5 (`tinypool`, `@vitest/mocker`), `rimraf` 5 → 6 (`glob`, `minimatch`) and
+`@typescript-eslint/*` 7 → 8 (`minimatch`) — and were fixed by upgrading those
+packages directly. `npm audit fix --force` is never the way to get there: it
+changes majors without running the build, typecheck, lint and test suites.
+Vitest 5 no longer bundles Vite, so `vite` is an explicit dev dependency; it is
+the same Vite the tests run against.
 
 ### Packaging
 
