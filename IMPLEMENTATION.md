@@ -327,6 +327,19 @@ npm run format        # prettier --write src/**/*.ts
 npm pack              # Build the installable tarball
 ```
 
+### The CLI's own `tsconfig.json`
+
+The build is ESM end to end: `"type": "module"` in `package.json`, `module` and
+`moduleResolution` set to `NodeNext`, `target` ES2022, strict mode on.
+
+Two settings that used to be listed there are deliberately absent:
+`esModuleInterop` and `allowSyntheticDefaultImports` are deprecated as of
+TypeScript 7.0 (they are always enabled), and `NodeNext` already implies both, so
+adding them back would only bring the editor's "This compiler option is
+deprecated" warning back. Do not wait for the build to catch it: TypeScript 5.9.x
+accepts both silently, so only a TypeScript 7 editor and the tsconfig JSON schema
+flag them.
+
 ### Local end-to-end testing
 
 ```bash
