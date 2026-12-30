@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Dependencies
+- **The dev-only audit findings are gone: `npm audit` and `npm audit --omit=dev` both report `found 0 vulnerabilities`** (previously 11 — 9 moderate, 2 critical, all from dev tooling). These are the exact advisories listed as "deliberately deferred" under 1.3.0. The three direct dev dependencies responsible were upgraded one at a time, running `npm run build`, `npm run typecheck`, `npm run lint` and `npm test` (195 tests) after each. `npm audit fix --force` was not used, and no test was removed or weakened.
+  - `vitest` `^3.2.7` → `^5.1.2`: `@vitest/mocker` (GHSA-82fw-gwwq-j7x9 path traversal / arbitrary file read, GHSA-qxg6-89mg-rqv8 code injection via manual mock registration) and `tinypool` (GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr prototype-pollution gadget to RCE). v5 no longer depends on `tinypool` at all, so it left the tree.
+  - `rimraf` `^5.0.5` → `^6.1.5`: `glob` (GHSA-3g3m-2fjr-6pw4 AbortSignal cancellation bypass) and `minimatch` (GHSA-g3hv-75wg-m249 globparts amplification, GHSA-c859-jr93-m5j4 `escape()` mismatch). The `glob` → `minimatch` chain now resolves `glob` 15 / `minimatch` 11 (patched) instead of `glob` 10 / `minimatch` 9.
+  - `@typescript-eslint/eslint-plugin` + `@typescript-eslint/parser` `^7.18.0` → `^8.76.0`: the same `minimatch` advisories, via `@typescript-eslint/typescript-estree`, which now depends on `minimatch` `^11.0.1`.
+- Only releases at least 14 days old were taken: `rimraf` 6.1.6 (2026-12-20) and 6.1.7 (2026-12-29), `@typescript-eslint/*` 8.77.0–8.79.0 (2026-12-21 to 2026-12-28) and `vitest` 5.2.0-beta.* were skipped. `vitest` 5.1.2 (2026-11-25) and `rimraf` 6.1.5 (2026-12-12) are the newest qualifying releases; `@typescript-eslint/*` 8.76.0 (2026-12-14) is the newest one in its 14-day window.
+- Compatibility was checked against this repository's own floor and toolchain, not just assumed: all three support `engines.node` `>=22.18.0` (`vitest` 5 needs `^22.12.0 || ^24 || >=26`, `rimraf` 6 needs `20 || >=22`, `@typescript-eslint` 8 needs `^18.18 || ^20.9 || >=21.1`). `@typescript-eslint` 8.76.0 still declares the peer range `eslint ^8.57.0 || ^9.0.0 || ^10.0.0` and `typescript >=4.8.4 <6.1.0`, so the existing ESLint 8.57.1 + TypeScript 5.9.3 stay supported, and its legacy `.eslintrc` presets `plugin:@typescript-eslint/recommended`, `/strict` and `/disable-type-checked` still exist (`.eslintrc.cjs` is unchanged). Type-aware linting was re-verified with a probe: `no-explicit-any` (warn) and `no-floating-promises` (error) both still fire.
+- **`vite` is now an explicit dev dependency (`^8.4.4`).** Vitest 5 stopped bundling Vite and made it a required peer (`^6.4.0 || ^7.0.0 || ^8.0.0`), so depending on it implicitly was no longer possible without picking a version in the lockfile by accident. It is pinned to 8.4.4 (2026-12-15, 15 days old) rather than the 8.4.5/8.4.6 releases from the last 14 days.
+- Vitest 5 migration checked against the upstream guide: Node >= 22.12 and Vite >= 6.4 (met), `vite` peer (above), `vitest/coverage`, `/reporters`, `/environments`, `/snapshot`, `/runners`, `/suite` and `vitest/mocker` entry points removed (the suite only imports from `vitest`), and `clearMocks` now defaults to `true`. The suite needs no config or test change: `vitest.config.ts` and all 195 tests pass unchanged, with no cross-test mock history being relied on. `expect` is still imported from `vitest`. `testNamePattern` now joins suite and test name with ` > `, which only affects the `-t` filter.
+- rimraf 6 keeps a `rimraf` binary (`dist/esm/bin.mjs`) and a dual ESM/CJS export map, so `npm run clean` / `prepublishOnly` (`rimraf dist`) work unchanged — verified by running `npm run clean` (which removed `dist`) and rebuilding.
+- TypeScript is unchanged (`^5.6.2`, resolving 5.9.3) and ESLint is unchanged (`^8.57.0`, resolving 8.57.1); no rule was disabled and no `eslint-disable` was added.
+
 ## [1.4.0] - 2026-12-29
 
 ### Added
@@ -118,32 +132,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Transactional apply: original file contents (including `package.json` and lockfiles) are kept in memory; any failure restores them, deletes files the run created, and exits 1. Ctrl+C/SIGTERM rolls back the same way and exits 130.
 - Feature registry under `src/features/` (`detect()` / `plan()` per feature) plus 33 offline Vitest cases covering plans, detection, dry-run, and rollback.
 - The E2E smoke test now runs a second scenario: `create base --yes`, verify `add tailwind --dry-run` writes nothing, `add tailwind --yes`, `add zustand --yes`, then `npm run build` and `npm run lint`.
-
-### Changed
-- Shared string generators and the `--skip-install` version recorder moved into `src/services/snippets.ts` and `src/services/dependencyRecorder.ts`; `FeatureService` delegates to them, so `devboiler create` output is unchanged.
-- `README.md` documents the new command, feature table, and flags; `MANIFEST.md` and `IMPLEMENTATION.md` describe the feature registry and transaction model.
-
-## [Unreleased]
-
-### Dependencies
-- **The dev-only audit findings are gone: `npm audit` and `npm audit --omit=dev` both report `found 0 vulnerabilities`** (previously 11 — 9 moderate, 2 critical, all from dev tooling). These are the exact advisories listed as "deliberately deferred" under 1.3.0. The three direct dev dependencies responsible were upgraded one at a time, running `npm run build`, `npm run typecheck`, `npm run lint` and `npm test` (195 tests) after each. `npm audit fix --force` was not used, and no test was removed or weakened.
-  - `vitest` `^3.2.7` → `^5.1.2`: `@vitest/mocker` (GHSA-82fw-gwwq-j7x9 path traversal / arbitrary file read, GHSA-qxg6-89mg-rqv8 code injection via manual mock registration) and `tinypool` (GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr prototype-pollution gadget to RCE). v5 no longer depends on `tinypool` at all, so it left the tree.
-  - `rimraf` `^5.0.5` → `^6.1.5`: `glob` (GHSA-3g3m-2fjr-6pw4 AbortSignal cancellation bypass) and `minimatch` (GHSA-g3hv-75wg-m249 globparts amplification, GHSA-c859-jr93-m5j4 `escape()` mismatch). The `glob` → `minimatch` chain now resolves `glob` 15 / `minimatch` 11 (patched) instead of `glob` 10 / `minimatch` 9.
-  - `@typescript-eslint/eslint-plugin` + `@typescript-eslint/parser` `^7.18.0` → `^8.76.0`: the same `minimatch` advisories, via `@typescript-eslint/typescript-estree`, which now depends on `minimatch` `^11.0.1`.
-- Only releases at least 14 days old were taken: `rimraf` 6.1.6 (2026-12-20) and 6.1.7 (2026-12-29), `@typescript-eslint/*` 8.77.0–8.79.0 (2026-12-21 to 2026-12-28) and `vitest` 5.2.0-beta.* were skipped. `vitest` 5.1.2 (2026-11-25) and `rimraf` 6.1.5 (2026-12-12) are the newest qualifying releases; `@typescript-eslint/*` 8.76.0 (2026-12-14) is the newest one in its 14-day window.
-- Compatibility was checked against this repository's own floor and toolchain, not just assumed: all three support `engines.node` `>=22.18.0` (`vitest` 5 needs `^22.12.0 || ^24 || >=26`, `rimraf` 6 needs `20 || >=22`, `@typescript-eslint` 8 needs `^18.18 || ^20.9 || >=21.1`). `@typescript-eslint` 8.76.0 still declares the peer range `eslint ^8.57.0 || ^9.0.0 || ^10.0.0` and `typescript >=4.8.4 <6.1.0`, so the existing ESLint 8.57.1 + TypeScript 5.9.3 stay supported, and its legacy `.eslintrc` presets `plugin:@typescript-eslint/recommended`, `/strict` and `/disable-type-checked` still exist (`.eslintrc.cjs` is unchanged). Type-aware linting was re-verified with a probe: `no-explicit-any` (warn) and `no-floating-promises` (error) both still fire.
-- **`vite` is now an explicit dev dependency (`^8.4.4`).** Vitest 5 stopped bundling Vite and made it a required peer (`^6.4.0 || ^7.0.0 || ^8.0.0`), so depending on it implicitly was no longer possible without picking a version in the lockfile by accident. It is pinned to 8.4.4 (2026-12-15, 15 days old) rather than the 8.4.5/8.4.6 releases from the last 14 days.
-- Vitest 5 migration checked against the upstream guide: Node >= 22.12 and Vite >= 6.4 (met), `vite` peer (above), `vitest/coverage`, `/reporters`, `/environments`, `/snapshot`, `/runners`, `/suite` and `vitest/mocker` entry points removed (the suite only imports from `vitest`), and `clearMocks` now defaults to `true`. The suite needs no config or test change: `vitest.config.ts` and all 195 tests pass unchanged, with no cross-test mock history being relied on. `expect` is still imported from `vitest`. `testNamePattern` now joins suite and test name with ` > `, which only affects the `-t` filter.
-- rimraf 6 keeps a `rimraf` binary (`dist/esm/bin.mjs`) and a dual ESM/CJS export map, so `npm run clean` / `prepublishOnly` (`rimraf dist`) work unchanged — verified by running `npm run clean` (which removed `dist`) and rebuilding.
-- TypeScript is unchanged (`^5.6.2`, resolving 5.9.3) and ESLint is unchanged (`^8.57.0`, resolving 8.57.1); no rule was disabled and no `eslint-disable` was added.
-
-### Added
 - Automated unit test suite built on Vitest (`npm test`, `npm run test:watch`), covering the project-name and package-manager validation schemas, base-template cleanup (demo file removal, favicon stamping, rebranded title), the generated `format` script, dependency placement (`dependencies` vs `devDependencies`), and `@/*` tsconfig alias patching. Tests run offline against temporary fixture directories in `os.tmpdir()` and are excluded from the compiled output and the npm package.
 - End-to-end smoke test (`npm run test:e2e`, deliberately separate from `npm test`): builds the CLI, packs it, installs the tarball into a temporary directory, scaffolds a project headlessly with every feature enabled, then builds and lints the generated app.
 - GitHub Actions CI (`.github/workflows/ci.yml`): build, lint, and unit tests on pushes to and pull requests targeting `main` — Node 20 and 22 on ubuntu-latest, plus Node 22 on windows-latest.
 - Weekly E2E workflow (`.github/workflows/e2e.yml`): runs the smoke test every Monday, on manual dispatch, and on pull requests to `main`, catching upstream `create-vite` drift early.
 - Dependabot configuration for npm and GitHub Actions dependencies (weekly).
 - `CONTRIBUTING.md` with development setup, commands, and commit style; the README now shows a CI status badge and a Contributing section.
+
+### Changed
+- Shared string generators and the `--skip-install` version recorder moved into `src/services/snippets.ts` and `src/services/dependencyRecorder.ts`; `FeatureService` delegates to them, so `devboiler create` output is unchanged.
+- `README.md` documents the new command, feature table, and flags; `MANIFEST.md` and `IMPLEMENTATION.md` describe the feature registry and transaction model.
 
 ## [1.0.4] - 2026-12-03
 

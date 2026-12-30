@@ -360,11 +360,11 @@ first), and builds + lints both projects.
 
 | Package | Purpose |
 |---------|---------|
-| `chalk` (v5, ESM) | Colored terminal output |
+| `chalk` (v6, ESM) | Colored terminal output |
 | `commander` (v12) | CLI framework |
 | `cross-spawn` (v7) | Spawns package managers/create-vite without a shell (resolves Windows `.cmd` shims, keeps space-containing paths intact, avoids DEP0190) |
 | `fs-extra` (v11) | Enhanced file system operations |
-| `ora` (v5) | Loading spinners |
+| `ora` (v10) | Loading spinners |
 | `prompts` (v2) | Interactive prompts |
 | `zod` (v4) | Schema validation |
 
