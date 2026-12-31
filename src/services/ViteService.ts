@@ -193,8 +193,8 @@ export function buildCreateViteCommand(
         args: ['--yes', `create-vite@${version}`, ...baseArgs],
         note:
           yarnMajor === 1
-            ? 'Yarn 1 cannot run a version-pinned create-vite — using npx for scaffolding; dependencies are still installed with yarn.'
-            : 'Yarn version could not be detected — using npx for scaffolding; dependencies are still installed with yarn.',
+            ? 'Yarn 1 cannot run a version-pinned create-vite, so scaffolding runs through npx; dependencies are still installed with yarn.'
+            : 'The Yarn version could not be detected, so scaffolding runs through npx; dependencies are still installed with yarn.',
       };
   }
 }

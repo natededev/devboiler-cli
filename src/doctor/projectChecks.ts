@@ -173,7 +173,7 @@ function aiRulesRefreshFix(outdated: string[], tools: AiTool[]): string {
     'Refresh them without touching anything else:',
     `1. From the project root, run: npx devboiler add ai-rules${toolsArgument(tools)} --yes`,
     `2. Review the result with: git diff ${outdated.join(' ')}`,
-    '3. Keep every line outside the <!-- devboiler:begin --> / <!-- devboiler:end --> markers exactly as it is — only the block between those markers is generated and may change.',
+    '3. Keep every line outside the <!-- devboiler:begin --> / <!-- devboiler:end --> markers exactly as it is. Only the block between those markers is generated and may change.',
     '4. Do not add dependencies, do not hand-edit lockfiles, and do not commit anything.',
   ].join('\n');
 }
@@ -195,7 +195,7 @@ function aiRulesMarkersFix(
     ),
     '',
     'Fix the markers without deleting anything I wrote:',
-    '1. Each file must contain exactly one `<!-- devboiler:begin -->` line, then the generated content, then exactly one `<!-- devboiler:end -->` line — no duplicates and in that order.',
+    '1. Each file must contain exactly one `<!-- devboiler:begin -->` line, then the generated content, then exactly one `<!-- devboiler:end -->` line, with no duplicates and in that order.',
     '2. If a block was duplicated, remove the extra marker pair together with its duplicated generated text; keep my own sections.',
     '3. Do not move, reword or delete text outside the markers.',
     `4. Once exactly one begin/end pair is left, run \`npx devboiler add ai-rules${toolsArgument(tools)} --yes\` and confirm with \`git diff\` that only the managed block changed.`,
@@ -505,7 +505,7 @@ async function lockfileCheck(
   const details = [`Lockfiles found: ${found.join(', ')}`];
   if (declared === null) {
     details.push(
-      'package.json has no "packageManager" field, so doctor does not assume which package manager you want — the lockfiles alone are not a choice.'
+      'package.json has no "packageManager" field, so doctor does not assume which package manager you want; the lockfiles alone are not a choice.'
     );
   } else {
     details.push(
@@ -539,7 +539,7 @@ function tailwindFix(steps: string[]): string {
     '',
     'Do this, and nothing else:',
     ...steps.map((step, index) => `${index + 1}. ${step}`),
-    `${steps.length + 1}. Do not create tailwind.config.js or postcss.config.js — Tailwind CSS v4 through the Vite plugin needs neither.`,
+    `${steps.length + 1}. Do not create tailwind.config.js or postcss.config.js; Tailwind CSS v4 through the Vite plugin needs neither.`,
     `${steps.length + 2}. Run the build, then tell me if the generated CSS contains Tailwind utilities.`,
   ].join('\n');
 }

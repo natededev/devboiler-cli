@@ -207,7 +207,7 @@ export class FeatureService {
     }
 
     if (!tsconfigPath) {
-      logger.warning('No tsconfig found — skipping TypeScript path aliases');
+      logger.warning('No tsconfig found. Skipping TypeScript path aliases.');
       return;
     }
 
@@ -229,7 +229,7 @@ export class FeatureService {
       logger.warning(
         `No compilerOptions found in ${path.basename(
           tsconfigPath
-        )} — skipping TypeScript path aliases`
+        )}. Skipping TypeScript path aliases`
       );
       return;
     }
@@ -257,7 +257,7 @@ export class FeatureService {
     }
 
     if (!tsconfigPath) {
-      logger.warning('No tsconfig found — skipping TypeScript strict mode');
+      logger.warning('No tsconfig found. Skipping TypeScript strict mode.');
       return;
     }
 
@@ -275,7 +275,7 @@ export class FeatureService {
         logger.warning(
           `No compilerOptions found in ${path.basename(
             tsconfigPath
-          )} — skipping TypeScript strict mode`
+          )}. Skipping TypeScript strict mode`
         );
         return;
       }
@@ -363,7 +363,7 @@ export class FeatureService {
   private async injectTailwindVitePlugin(): Promise<void> {
     const viteConfigPath = path.join(this.projectPath, 'vite.config.ts');
     if (!(await fs.pathExists(viteConfigPath))) {
-      throw new Error('vite.config.ts not found — cannot inject Tailwind v4 plugin');
+      throw new Error('vite.config.ts not found; cannot inject the Tailwind v4 plugin');
     }
 
     let config = await fs.readFile(viteConfigPath, 'utf-8');
@@ -709,17 +709,17 @@ export class FeatureService {
       return `      <li>${text}</li>`;
     };
 
-    badges.push(wrap('React Router — Client-side routing active'));
-    badges.push(wrap('Path Aliases — @/ import shortcuts configured'));
+    badges.push(wrap('React Router: client-side routing active'));
+    badges.push(wrap('Path Aliases: @/ import shortcuts configured'));
 
     if (features.addTailwind) {
-      badges.push(wrap('Tailwind CSS v4 — Utility-first CSS ready'));
+      badges.push(wrap('Tailwind CSS v4: utility-first CSS ready'));
     }
     if (features.addZustand) {
-      badges.push(wrap('Zustand — Global state management active'));
+      badges.push(wrap('Zustand: global state management active'));
     }
     if (features.addEslintPrettier) {
-      badges.push(wrap('ESLint & Prettier — Code quality tooling active'));
+      badges.push(wrap('ESLint & Prettier: code quality tooling active'));
     }
 
     return badges.join('\n');
@@ -852,7 +852,7 @@ export default App;
 
     return `import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
 
-// Dashboard — project status overview
+// Dashboard: project status overview
 function Dashboard() {
   return (
     <div${dashboardClass}>
@@ -869,7 +869,7 @@ ${zustandTip}
   );
 }
 
-// System Architecture — explains the routing layer
+// System Architecture explains the routing layer
 function Architecture() {
   return (
     <div${archClass}>
@@ -955,7 +955,7 @@ export default App;
     return `import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
 import { useCounterStore } from '@/store/counterStore';
 
-// Dashboard — project status overview with global counter
+// Dashboard: project status overview with global counter
 function Dashboard() {
   const { count, increment, decrement, reset } = useCounterStore();
 
@@ -969,7 +969,7 @@ function Dashboard() {
 ${badges}
       </ul>
 
-      <h2${h2Class}>Global State — Zustand Counter</h2>
+      <h2${h2Class}>Global State: Zustand Counter</h2>
       <p${bodyClass}>The counter below is backed by a Zustand store. Navigate to System Architecture
          to confirm the value persists across routes.</p>
       <p${counterValueClass}>Count: {count}</p>
@@ -982,7 +982,7 @@ ${badges}
   );
 }
 
-// System Architecture — reads the same Zustand counter, proving persistence
+// System Architecture reads the same Zustand counter, proving persistence
 function Architecture() {
   const count = useCounterStore((state) => state.count);
 
@@ -1000,7 +1000,7 @@ function Architecture() {
         The shared Zustand counter is currently: <strong>${tw ? ' ' : ''}{count}</strong>
       </p>
       <p${tipClass}>
-        Return to the Dashboard to modify it — this value will update in real time.
+        Return to the Dashboard to modify it. This value will update in real time.
       </p>
     </div>
   );

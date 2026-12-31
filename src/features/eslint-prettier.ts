@@ -140,7 +140,7 @@ async function plan(project: ProjectContext): Promise<FeaturePlan> {
   const eslintConfig = await firstExisting(project, ESLINT_CONFIG_CANDIDATES);
   if (!eslintConfig) {
     result.notes.push(
-      'No eslint.config.js/mjs/ts found — ESLint is not set up in this project.',
+      'No eslint.config.js/mjs/ts found, so ESLint is not set up in this project.',
       'Prettier and eslint-config-prettier were added, but no ESLint config was modified.',
       'If you add a flat config later, append eslintConfigPrettier to its exported array.'
     );

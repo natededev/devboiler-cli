@@ -438,7 +438,7 @@ export function createCommand(program: Command): void {
           killAllChildProcesses();
 
           logger.log('');
-          logger.error(`Received ${signal} — project creation cancelled`);
+          logger.error(`Received ${signal}; project creation cancelled`);
 
           if (projectPath && (await fs.pathExists(projectPath))) {
             try {
@@ -446,7 +446,7 @@ export function createCommand(program: Command): void {
               logger.info(`Removed partially created directory "${config.name}"`);
             } catch {
               logger.warning(
-                `Could not fully remove "${config.name}" — delete the directory manually`
+                `Could not fully remove "${config.name}"; delete the directory manually`
               );
             }
           }
@@ -578,7 +578,7 @@ export function createCommand(program: Command): void {
           const details = error.issues
             .map((issue) => issue.message)
             .join('; ');
-          logger.error('Project creation failed — invalid configuration');
+          logger.error('Project creation failed: invalid configuration');
           logger.error(details || 'Please review your options and try again');
         } else {
           // Professional error output with descriptive messaging
@@ -587,7 +587,7 @@ export function createCommand(program: Command): void {
               ? error.message
               : 'An unexpected error occurred';
 
-          logger.error('Project creation failed — rolling back changes');
+          logger.error('Project creation failed; rolling back changes');
           logger.error(errorMessage);
           logger.info(
             'No files were left behind. Please check your configuration and try again.'

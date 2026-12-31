@@ -32,7 +32,7 @@ export function addCommand(program: Command): void {
     )
     .option(
       '-p, --package-manager <manager>',
-      'package manager (npm, pnpm, yarn) — defaults to the project lockfile'
+      'package manager (npm, pnpm, yarn); defaults to the project lockfile'
     )
     .option(
       '--skip-install',
@@ -54,7 +54,7 @@ export function addCommand(program: Command): void {
 
         killAllChildProcesses();
         logger.log('');
-        logger.error(`Received ${signal} — add cancelled`);
+        logger.error(`Received ${signal}; add cancelled`);
 
         if (transaction) {
           try {
@@ -138,7 +138,7 @@ export function addCommand(program: Command): void {
         } else {
           const message =
             error instanceof Error ? error.message : String(error);
-          logger.error(`Adding the feature failed — original files restored`);
+          logger.error(`Adding the feature failed; original files restored`);
           logger.error(message);
           logger.info(
             'package.json and lockfiles were restored; node_modules may need a re-install.'

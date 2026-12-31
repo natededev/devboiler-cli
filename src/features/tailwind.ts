@@ -145,7 +145,7 @@ async function plan(project: ProjectContext): Promise<FeaturePlan> {
     }
   } else {
     result.notes.push(
-      'No vite.config.ts found — add the plugin by hand:',
+      'No vite.config.ts found, so add the plugin by hand:',
       "  import tailwindcss from '@tailwindcss/vite';",
       '  export default defineConfig({ plugins: [tailwindcss(), react()] })'
     );

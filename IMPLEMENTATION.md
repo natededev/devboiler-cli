@@ -1,4 +1,4 @@
-# DevBoiler CLI — Implementation Documentation
+# DevBoiler CLI: Implementation Documentation
 
 ## Overview
 
@@ -106,20 +106,20 @@ Sets up Commander.js with:
 
 The command itself stays thin: argument parsing, `packageManagerSchema` validation, the `FileTransaction` wiring for interrupts, and exit codes. The workflow lives in `runAdd()`:
 
-1. **Project gate** — readable `package.json` listing `react` and `vite`; otherwise exit 1 with "Run this inside a Vite + React project".
-2. **Git safety** — a repo with uncommitted changes warns and asks (default No) unless `--force`/`--yes`; a non-git folder warns once.
-3. **Presence** — `feature.detect()` returns a concrete reason; a present feature exits 0 without changes.
-4. **Plan** — `feature.plan()` returns packages, files to create, files to modify (before/after), and notes. Nothing is written.
-5. **Preview** — packages grouped by section, files to create, a colored unified diff per modified file, then manual notes. `--dry-run` stops here.
-6. **Apply** — `applyPlan()` snapshots the planned files plus `package.json` and lockfiles, creates files, verifies the `before` content of modifies, then installs runtime packages, then dev packages (or records versions with `--skip-install`). Any failure restores the snapshots and re-throws; the command exits 1 with a clear message. SIGINT/SIGTERM roll back the same way and exit 130.
+1. **Project gate:** readable `package.json` listing `react` and `vite`; otherwise exit 1 with "Run this inside a Vite + React project".
+2. **Git safety:** a repo with uncommitted changes warns and asks (default No) unless `--force`/`--yes`; a non-git folder warns once.
+3. **Presence:** `feature.detect()` returns a concrete reason; a present feature exits 0 without changes.
+4. **Plan:** `feature.plan()` returns packages, files to create, files to modify (before/after), and notes. Nothing is written.
+5. **Preview:** packages grouped by section, files to create, a colored unified diff per modified file, then manual notes. `--dry-run` stops here.
+6. **Apply:** `applyPlan()` snapshots the planned files plus `package.json` and lockfiles, creates files, verifies the `before` content of modifies, then installs runtime packages, then dev packages (or records versions with `--skip-install`). Any failure restores the snapshots and re-throws; the command exits 1 with a clear message. SIGINT/SIGTERM roll back the same way and exit 130.
 
 Feature rules are deliberately conservative:
 
-- `tailwind` — devDependencies `tailwindcss` + `@tailwindcss/vite`; patches the `plugins: [...]` array and prepends `@import "tailwindcss";` to the stylesheet imported by `src/main.tsx`. An unrecognized Vite config is skipped with exact manual lines; when no stylesheet is imported, `src/index.css` is created and the missing import is printed.
-- `zustand` — `zustand` dependency plus `src/store/counterStore.ts` only when missing.
-- `react-router` — `react-router-dom` dependency plus `src/router.tsx` (a small `createBrowserRouter` example). `App.tsx`/`main.tsx` are never modified; the two wiring imports are printed.
-- `eslint-prettier` — devDependencies `prettier` + `eslint-config-prettier`; `.prettierrc` when no Prettier config exists; the `format` script; a flat config is preserved as `eslint.config.base.<ext>` and re-exported with `eslint-config-prettier`. A config without `export default` (or with an existing base file) is left untouched with instructions.
-- `ai-rules` — `AGENTS.md` plus `CLAUDE.md` (`@AGENTS.md` import), `GEMINI.md` (`@AGENTS.md` import), `.github/copilot-instructions.md` (summary + pointer), and/or `.clinerules/devboiler.md` (same managed content). `cursor` adds no file. Content is generated from package.json, tsconfig, and the file tree; see the AI rules section below. When another feature is added and `AGENTS.md` already has a managed block, `runAdd()` regenerates it against the projected post-apply project and merges it into the same plan.
+- `tailwind`: devDependencies `tailwindcss` + `@tailwindcss/vite`; patches the `plugins: [...]` array and prepends `@import "tailwindcss";` to the stylesheet imported by `src/main.tsx`. An unrecognized Vite config is skipped with exact manual lines; when no stylesheet is imported, `src/index.css` is created and the missing import is printed.
+- `zustand`: `zustand` dependency plus `src/store/counterStore.ts` only when missing.
+- `react-router`: `react-router-dom` dependency plus `src/router.tsx` (a small `createBrowserRouter` example). `App.tsx`/`main.tsx` are never modified; the two wiring imports are printed.
+- `eslint-prettier`: devDependencies `prettier` + `eslint-config-prettier`; `.prettierrc` when no Prettier config exists; the `format` script; a flat config is preserved as `eslint.config.base.<ext>` and re-exported with `eslint-config-prettier`. A config without `export default` (or with an existing base file) is left untouched with instructions.
+- `ai-rules`: `AGENTS.md` plus `CLAUDE.md` (`@AGENTS.md` import), `GEMINI.md` (`@AGENTS.md` import), `.github/copilot-instructions.md` (summary + pointer), and/or `.clinerules/devboiler.md` (same managed content). `cursor` adds no file. Content is generated from package.json, tsconfig, and the file tree; see the AI rules section below. When another feature is added and `AGENTS.md` already has a managed block, `runAdd()` regenerates it against the projected post-apply project and merges it into the same plan.
 
 ## Create Command (`src/commands/create.ts`)
 
@@ -141,10 +141,10 @@ There is intentionally no `--template` option: React + Vite + TypeScript is the 
 
 ### Input Resolution
 
-1. **Project name** — taken from the argument, or prompted with live Zod validation. With `--yes` there are no prompts: a missing name exits with a clear error.
-2. **Package manager** — the `-p/--package-manager` flag applies in every mode. Any headless run (`--yes` or an `--add-*` flag) defaults to npm; the prompt only appears in fully interactive runs. An invalid value fails fast through `packageManagerSchema` before any prompts.
-3. **Features** — `--yes` or any `--add-*` flag makes the run headless: the four flags map directly to the feature set and unspecified ones default to `false` (`--yes` alone produces a zero-feature baseline). With no flags at all, DevBoiler prompts for each feature toggle.
-4. **AI rules** — `--ai` alone selects the default tools (Claude); `--ai claude,gemini` selects specific tools; `--ai all` selects every target. When `--ai` is absent, interactive runs ask one “Generate AI assistant rules?” question followed by a tool multi-select, while `--yes` generates no AI files. `aiTools` is carried on `ProjectConfig` and `null` means “no AI files”.
+1. **Project name:** taken from the argument, or prompted with live Zod validation. With `--yes` there are no prompts: a missing name exits with a clear error.
+2. **Package manager:** the `-p/--package-manager` flag applies in every mode. Any headless run (`--yes` or an `--add-*` flag) defaults to npm; the prompt only appears in fully interactive runs. An invalid value fails fast through `packageManagerSchema` before any prompts.
+3. **Features:** `--yes` or any `--add-*` flag makes the run headless: the four flags map directly to the feature set and unspecified ones default to `false` (`--yes` alone produces a zero-feature baseline). With no flags at all, DevBoiler prompts for each feature toggle.
+4. **AI rules:** `--ai` alone selects the default tools (Claude); `--ai claude,gemini` selects specific tools; `--ai all` selects every target. When `--ai` is absent, interactive runs ask one “Generate AI assistant rules?” question followed by a tool multi-select, while `--yes` generates no AI files. `aiTools` is carried on `ProjectConfig` and `null` means “no AI files”.
 
 The resolved inputs are re-validated through `createOptionsSchema` before scaffolding starts.
 
@@ -178,11 +178,11 @@ install step, and the AI rules step.
 
 ### Error Rollback
 
-If any step throws (a spawned command exits non-zero or a file operation fails), the command's `catch` block removes the partially created project directory and prints a readable error — generated projects never end up half-configured. `ZodError`s are rendered as readable validation messages. Interrupt signals are covered as well: `SIGINT`/`SIGTERM` handlers kill every tracked child process, remove the partially created directory (only if this run created it), print a cancellation message, and exit with code 130.
+If any step throws (a spawned command exits non-zero or a file operation fails), the command's `catch` block removes the partially created project directory and prints a readable error; generated projects never end up half-configured. `ZodError`s are rendered as readable validation messages. Interrupt signals are covered as well: `SIGINT`/`SIGTERM` handlers kill every tracked child process, remove the partially created directory (only if this run created it), print a cancellation message, and exit with code 130.
 
 ## ViteService (`src/services/ViteService.ts`)
 
-Scaffolds the base project by spawning a pinned `create-vite` release directly, bypassing the `npm create` wrapper (whose install/dev-server prompts can hang the CLI). `PINNED_CREATE_VITE_VERSION` is `9.4.2` — the React 19 + Vite 8 template line (ESLint 10 when `--eslint` is passed). DevBoiler requires Node.js >= 22.18.0 (its own `engines.node` and startup check; the upstream release itself allows `^20.19.0 || >=22.12.0`, and the floor comes from ESLint 10's dependency tree — see “Node.js Baseline” below); `DEVBOILER_CREATE_VITE` overrides the selector (any version or dist-tag) for testing. Every scaffold logs the exact selector (`Scaffolding with create-vite@<version>`).
+Scaffolds the base project by spawning a pinned `create-vite` release directly, bypassing the `npm create` wrapper (whose install/dev-server prompts can hang the CLI). `PINNED_CREATE_VITE_VERSION` is `9.4.2`, the React 19 + Vite 8 template line (ESLint 10 when `--eslint` is passed). DevBoiler requires Node.js >= 22.18.0 (its own `engines.node` and startup check; the upstream release itself allows `^20.19.0 || >=22.12.0`, and the floor comes from ESLint 10's dependency tree; see “Node.js Baseline” below); `DEVBOILER_CREATE_VITE` overrides the selector (any version or dist-tag) for testing. Every scaffold logs the exact selector (`Scaffolding with create-vite@<version>`).
 
 `DEVBOILER_CREATE_VITE` is validated before a command is built: only a plain version (`9.4.2`, `v9.4.2`, `9.4.2-beta.1`) or an npm dist-tag (`latest`, `next`, `beta`) is accepted. Ranges, npm specs, paths, and values containing spaces or shell metacharacters are rejected with a clear error, and `create` checks the selector before its first prompt.
 
@@ -205,7 +205,7 @@ Every command (`create-vite`, `yarn --version`, package-manager installs, the `w
 The core service for everything that happens after scaffolding. Snippet generation is programmatic (string templates in code) rather than static template files.
 
 ### `cleanupBaseTemplate()`
-- Deletes `src/App.css` and the leftover template assets `public/vite.svg`, `public/icons.svg`, and `src/assets/` — each only when present, since create-vite's defaults shift between releases.
+- Deletes `src/App.css` and the leftover template assets `public/vite.svg`, `public/icons.svg`, and `src/assets/`, each only when present, since create-vite's defaults shift between releases.
 - Empties `src/index.css`.
 - Replaces `src/App.tsx` with a minimal starter.
 - Reads the bundled `assets/devboiler.svg` (resolved relative to the compiled file, so it works both in-repo and from a registry install) and writes it to `public/favicon.svg`.
@@ -219,14 +219,14 @@ The core service for everything that happens after scaffolding. Snippet generati
 - Ensures `"strict": true` in `tsconfig.app.json` (falling back to the root `tsconfig.json`) during `create`, patching the raw text so comments and formatting survive. An explicit `"strict": false` is flipped to true; a missing key is inserted right after `compilerOptions: {`.
 - Only `create` calls this. `devboiler add` never rewrites an existing project's tsconfig.
 
-### `addTailwind()` — Tailwind CSS v4
-- Installs `tailwindcss` + `@tailwindcss/vite` into `devDependencies` (the native Vite plugin — no PostCSS pipeline, no `tailwind.config.js`, no `postcss.config.js`).
+### `addTailwind()`: Tailwind CSS v4
+- Installs `tailwindcss` + `@tailwindcss/vite` into `devDependencies` (the native Vite plugin, with no PostCSS pipeline, no `tailwind.config.js`, and no `postcss.config.js`).
 - Programmatically injects `import tailwindcss from '@tailwindcss/vite'` and prepends `tailwindcss()` to the `plugins:` array of `vite.config.ts`.
 - Overwrites `src/index.css` with `@import "tailwindcss";`.
 
 ### `addZustand()`
 - Installs `zustand` (into `dependencies`).
-- Creates `src/store/counterStore.ts` — a typed example store (count/increment/decrement/reset).
+- Creates `src/store/counterStore.ts`, a typed example store (count/increment/decrement/reset).
 
 ### `addReactRouter()` / `addReactRouterWithZustand()`
 - Installs `react-router-dom` (into `dependencies`).
@@ -234,7 +234,7 @@ The core service for everything that happens after scaffolding. Snippet generati
 
 ### `addEslintPrettier()`
 - The scaffold step has already produced create-vite's ESLint variant, so an upstream flat `eslint.config.js` exists.
-- Installs only `prettier` and `eslint-config-prettier` as dev packages — upstream lint rules are preserved.
+- Installs only `prettier` and `eslint-config-prettier` as dev packages, so upstream lint rules are preserved.
 - Moves the upstream config to `eslint.config.base.js` and writes a new `eslint.config.js` that re-exports the base config with `eslint-config-prettier` appended (ESLint handles code quality; Prettier owns formatting).
 - A defensive fallback generates the standard create-vite flat config (and installs its stack) when the template shipped without one.
 - Writes `.prettierrc` (single quotes, ES5 trailing commas, 80-char width, LF, etc.).
@@ -245,9 +245,9 @@ The core service for everything that happens after scaffolding. Snippet generati
 The shared generator for `devboiler add ai-rules` and `devboiler create --ai`.
 
 - **Targets:** `AGENTS.md` is always written. `CLAUDE.md` and `GEMINI.md` contain a short intro plus `@AGENTS.md` (the documented import syntax for both tools). `.github/copilot-instructions.md` carries a short stack/command summary plus a pointer to `AGENTS.md`. `.clinerules/devboiler.md` mirrors the same managed facts as `AGENTS.md`. `cursor` adds no file because Cursor reads `AGENTS.md` directly; the CLI says so in its notes. `all` selects every target.
-- **User-owned vs managed:** when a file is created, its title/intro (and `AGENTS.md`'s “Project overview” section with the placeholder) is written outside the markers and is never rewritten. Only Stack, Commands, Structure, Conventions, and Rules for the assistant are managed. Existing files without markers get just the managed block appended — no overview is added.
+- **User-owned vs managed:** when a file is created, its title/intro (and `AGENTS.md`'s “Project overview” section with the placeholder) is written outside the markers and is never rewritten. Only Stack, Commands, Structure, Conventions, and Rules for the assistant are managed. Existing files without markers get just the managed block appended; no overview is added.
 - **Facts from the project:** package.json (React/Vite majors, TypeScript, Tailwind v4 and the Vite plugin, Zustand, React Router, Prettier/ESLint), tsconfig (`strict`, `@/*` paths), `vite.config.ts`, and existence checks for known folders/files. Commands list only the `dev`/`build`/`lint`/`format`/`test`/`preview` scripts that actually exist, using the detected package manager, and the `lint` line names the tool the command runs (`run oxlint`, `run ESLint`, or `run the linter`). The `@/` alias example only references `src/store/counterStore.ts` when that file exists, otherwise it states that `@/` maps to `src/`. Sections and bullets are omitted when the fact is absent.
-- **Managed block:** `applyManagedBlock()` returns `create` (missing file), `update` (replace only the marked region), `append` (no markers — keep user text and add the block), `unchanged` (idempotent re-runs), or `skipped` (broken markers). Broken means anything other than exactly one begin marker followed by exactly one end marker — only one of the two, duplicated blocks, or reversed order. A skipped file is returned byte-identical, the plan carries a `Warning:` note, and `--yes`/`--force` never change that. The block is written with the file's dominant line ending, so CRLF files keep CRLF. Content outside the markers is never rewritten.
+- **Managed block:** `applyManagedBlock()` returns `create` (missing file), `update` (replace only the marked region), `append` (no markers: keep user text and add the block), `unchanged` (idempotent re-runs), or `skipped` (broken markers). Broken means anything other than exactly one begin marker followed by exactly one end marker: only one of the two, duplicated blocks, or reversed order. A skipped file is returned byte-identical, the plan carries a `Warning:` note, and `--yes`/`--force` never change that. The block is written with the file's dominant line ending, so CRLF files keep CRLF. Content outside the markers is never rewritten.
 - **Auto-refresh:** `planAgentsRefresh()` overlays the pending `FeaturePlan` (packages plus created/modified file contents) on a `ProjectSnapshot`, regenerates every instruction file that already has a valid managed block, and `mergePlans()` folds them into the feature’s plan. It only runs on files that already exist (nothing is created) and never on a hand-written file without markers; broken markers produce a warning note instead of a rewrite.
 - **Exit codes:** `add ai-rules` exits 1 with `Nothing was written: <paths> skipped because its devboiler markers are broken` when every target file is skipped. If at least one file is written and others are skipped, it exits 0 and prints the warnings for the skipped files.
 - **Create flow:** `writeAiRulesFiles()` plans against the finished project and applies through `applyPlan()`, so a failure rolls the files back through the same transaction used by `add`.
@@ -256,17 +256,17 @@ The shared generator for `devboiler add ai-rules` and `devboiler create --ai`.
 
 Two methods, both spawning through cross-spawn with `stdio: 'inherit'` (no shell) and registering every child in the child-process registry (`utils/childProcesses.ts`) so interrupts can terminate the whole process tree:
 
-- `install(cwd)` — `npm install` / `pnpm install` / `yarn install` in the project directory.
-- `addPackages(packages, cwd, dev)` — `npm install [-D]` / `pnpm add [-D]` / `yarn add [-D]`; a no-op for empty lists.
+- `install(cwd)`: `npm install` / `pnpm install` / `yarn install` in the project directory.
+- `addPackages(packages, cwd, dev)`: `npm install [-D]` / `pnpm add [-D]` / `yarn add [-D]`; a no-op for empty lists.
 
 When `--skip-install` is active, `FeatureService` swaps installs for `installOrRecord()`: each package's latest version is resolved through `npm view <pkg> version` and written as `^<version>` into the generated `package.json` under `dependencies` or `devDependencies` (a failed lookup throws a clear error, which triggers the standard rollback).
 
 ## Doctor Command (`src/commands/doctor.ts` + `src/doctor/`)
 
-Checks the local environment, renders a dashboard-style summary, and — inside a Vite + React project — runs five read-only project checks:
+Checks the local environment, renders a dashboard-style summary, and, inside a Vite + React project, runs five read-only project checks:
 
 - **Checks (run concurrently via `Promise.all`):** Node.js version (must be `>= 22.18.0`), npm, git, pnpm, yarn.
-- **Mandatory checks:** Node.js and npm — any failure yields a hard error verdict and exit code 1. git, pnpm, and yarn are optional: a missing tool produces a soft warning (`warn`) that also shows the check's install URL (git is optional because `create` never needs it).
+- **Mandatory checks:** Node.js and npm; any failure yields a hard error verdict and exit code 1. git, pnpm, and yarn are optional: a missing tool produces a soft warning (`warn`) that also shows the check's install URL (git is optional because `create` never needs it).
 - Missing package managers are reported with their correct install URLs: `https://pnpm.io/installation`, `https://yarnpkg.com`, `https://www.npmjs.com`.
 - Binary discovery runs `where` on Windows and `which` elsewhere, and versions are read with `<binary> --version`; both are spawned through cross-spawn without a shell.
 
@@ -285,7 +285,7 @@ Checks the local environment, renders a dashboard-style summary, and — inside 
 Notes:
 
 - A hand-written `AGENTS.md` without markers (`append`) is not a finding, and a PostCSS Tailwind setup, `vite-tsconfig-paths` or a missing tsconfig are `not-applicable` rather than failures.
-- `project.lockfiles` names a package manager only when `package.json` declares one with `packageManager` (`"pnpm@9.1.0"`, an unsupported value counts as none). With a declaration the fix prompt keeps that manager's lockfile and deletes the others; without one it tells the agent to ask the user before deleting anything. The row says which case applies — doctor never infers a choice from a lockfile that exists.
+- `project.lockfiles` names a package manager only when `package.json` declares one with `packageManager` (`"pnpm@9.1.0"`, an unsupported value counts as none). With a declaration the fix prompt keeps that manager's lockfile and deletes the others; without one it tells the agent to ask the user before deleting anything. The row says which case applies; doctor never infers a choice from a lockfile that exists.
 - Read errors (EACCES, a directory where a file should be) surface as `could-not-check` with the error message; doctor never guesses.
 - Every failure carries a `fix` prompt for a coding agent. doctor itself writes nothing: no file, no install, no git command beyond the read-only probes above.
 - The last line of the dashboard comes from `projectVerdict()` (`src/doctor/report.ts`): `fail` wins, then `could-not-check` (`N of M project checks could not be checked`), otherwise "Project checks passed!". An unverified check is never counted as a pass, and never changes the exit code.
@@ -299,10 +299,10 @@ Notes:
 
 ## Schemas (`src/schemas/index.ts`)
 
-- `projectNameSchema` — non-empty, max 214 chars, `^[a-zA-Z0-9-_]+$`.
-- `packageManagerSchema` — `z.enum(['npm', 'pnpm', 'yarn'])`.
-- `createOptionsSchema` — name + package manager (default `npm`) + `skipInstall` + the four feature flags, all with defaults.
-- `validateProjectName(name)` — safe-parses and returns `{ valid, error? }` for live prompt validation.
+- `projectNameSchema`: non-empty, max 214 chars, `^[a-zA-Z0-9-_]+$`.
+- `packageManagerSchema`: `z.enum(['npm', 'pnpm', 'yarn'])`.
+- `createOptionsSchema`: name + package manager (default `npm`) + `skipInstall` + the four feature flags, all with defaults.
+- `validateProjectName(name)`: safe-parses and returns `{ valid, error? }` for live prompt validation.
 
 ## Types (`src/types/index.ts`)
 
@@ -310,9 +310,9 @@ Notes:
 
 ## Utilities (`src/utils/`)
 
-- `logger` — chalk-based, emoji-free: `success` / `error` / `warning` / `info` / `log` / `step` / `header` / `command` / `link`.
-- `Spinner` / `createSpinner()` — thin ora wrapper (`start` / `update` / `succeed` / `fail` / `stop` / `isActive`).
-- `childProcesses` — registry of spawned children (`trackChildProcess`) plus `killAllChildProcesses()` for interrupt cleanup (tree-kills with `cross-spawn`'s `taskkill /T /F` on Windows, `SIGTERM` elsewhere).
+- `logger`: chalk-based, emoji-free: `success` / `error` / `warning` / `info` / `log` / `step` / `header` / `command` / `link`.
+- `Spinner` / `createSpinner()`: thin ora wrapper (`start` / `update` / `succeed` / `fail` / `stop` / `isActive`).
+- `childProcesses`: registry of spawned children (`trackChildProcess`) plus `killAllChildProcesses()` for interrupt cleanup (tree-kills with `cross-spawn`'s `taskkill /T /F` on Windows, `SIGTERM` elsewhere).
 
 ## Build & Development
 
@@ -369,7 +369,7 @@ first), and builds + lints both projects.
 
 ## Dependencies
 
-### Production (used by the CLI itself — never added to generated projects)
+### Production (used by the CLI itself; never added to generated projects)
 
 | Package | Purpose |
 |---------|---------|
@@ -386,9 +386,9 @@ first), and builds + lints both projects.
 `typescript` v5, `@types/node`, `@types/fs-extra`, `@types/prompts`, `@types/cross-spawn`, `eslint` v8 + `@typescript-eslint/*` v8, `vitest` v5 and the `vite` peer it requires (v8), `rimraf` v6, `prettier` v3.
 
 `npm audit` and `npm audit --omit=dev` report no vulnerabilities. The dev-only
-advisories that used to be deferred here needed three breaking majors — `vitest`
+advisories that used to be deferred here needed three breaking majors, `vitest`
 3 → 5 (`tinypool`, `@vitest/mocker`), `rimraf` 5 → 6 (`glob`, `minimatch`) and
-`@typescript-eslint/*` 7 → 8 (`minimatch`) — and were fixed by upgrading those
+`@typescript-eslint/*` 7 → 8 (`minimatch`), and were fixed by upgrading those
 packages directly. `npm audit fix --force` is never the way to get there: it
 changes majors without running the build, typecheck, lint and test suites.
 Vitest 5 no longer bundles Vite, so `vite` is an explicit dev dependency; it is
@@ -431,7 +431,7 @@ node -p "require('./node_modules/hashery/package.json').engines"
 # { node: '>=22.18' }
 ```
 
-npm only warns by default on an engine mismatch (`npm warn EBADENGINE …`, the install still exits 0) and fails with `npm error code EBADENGINE` when `engine-strict` is set. Because the range floats, the resolved copy moves with ESLint's releases — re-run the probe when the ESLint major changes.
+npm only warns by default on an engine mismatch (`npm warn EBADENGINE …`, the install still exits 0) and fails with `npm error code EBADENGINE` when `engine-strict` is set. Because the range floats, the resolved copy moves with ESLint's releases; re-run the probe when the ESLint major changes.
 
 ## Known Limitations
 
@@ -461,7 +461,7 @@ The README lists these in plain language under “What devboiler will not do”.
 
 The service-based architecture enables:
 
-- **New features** — add an entry to `FeatureService.getFeatureConfigs()` plus an `addX()` method, and a matching `--add-x` flag in `create.ts`; for `devboiler add`, add a `FeatureDefinition` to `src/features/` (`detect()` + `plan()`) and register it in `src/features/index.ts`.
-- **New stacks** — a new service class alongside `ViteService` (the CLI would grow a stack selector flag).
-- **Plugin / config system** — a `.devboilerrc` config file and/or lifecycle hooks (`beforeCreate` / `afterCreate`).
-- **Template files** — the string snippets in `FeatureService` could be moved to static template files, trading the current zero-artifact approach for easier diffing and review.
+- **New features:** add an entry to `FeatureService.getFeatureConfigs()` plus an `addX()` method, and a matching `--add-x` flag in `create.ts`; for `devboiler add`, add a `FeatureDefinition` to `src/features/` (`detect()` + `plan()`) and register it in `src/features/index.ts`.
+- **New stacks:** a new service class alongside `ViteService` (the CLI would grow a stack selector flag).
+- **Plugin / config system:** a `.devboilerrc` config file and/or lifecycle hooks (`beforeCreate` / `afterCreate`).
+- **Template files:** the string snippets in `FeatureService` could be moved to static template files, trading the current zero-artifact approach for easier diffing and review.

@@ -330,7 +330,7 @@ function verifyAiScenario(projectDir) {
     'src/store/',
     'npm run build',
     'npm run lint',
-    '`npm run lint` — run oxlint',
+    '`npm run lint`: run oxlint',
   ];
   for (const fact of expectedFacts) {
     if (!agents.includes(fact)) {
@@ -381,7 +381,7 @@ function verifyAgentsRefresh(projectDir) {
     'src/router.tsx',
     'createBrowserRouter',
     'E2E overview survives the refresh.',
-    '`npm run lint` — run oxlint',
+    '`npm run lint`: run oxlint',
   ]) {
     if (!agents.includes(fact)) {
       throw new Error(`Refreshed AGENTS.md is missing "${fact}"`);

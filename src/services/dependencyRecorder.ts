@@ -74,7 +74,7 @@ export async function recordPackageVersions(
 export async function addFormatScript(projectPath: string): Promise<boolean> {
   const packageJsonPath = path.join(projectPath, 'package.json');
   if (!(await fs.pathExists(packageJsonPath))) {
-    logger.warning('package.json not found — skipping format script');
+    logger.warning('package.json not found; skipping the format script');
     return false;
   }
 

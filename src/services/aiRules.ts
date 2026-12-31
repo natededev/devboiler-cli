@@ -692,7 +692,7 @@ function buildConventionLines(facts: ProjectFacts): string[] {
   }
   if (facts.tailwind) {
     conventions.push(
-      '- Tailwind CSS v4 is wired through the `@tailwindcss/vite` plugin — style with utility classes and do not create a `tailwind.config` file.'
+      '- Tailwind CSS v4 is wired through the `@tailwindcss/vite` plugin, so style with utility classes and do not create a `tailwind.config` file.'
     );
   }
   if (facts.zustand && hasStoreFolder) {
@@ -705,7 +705,7 @@ function buildConventionLines(facts: ProjectFacts): string[] {
   }
   if (facts.prettier) {
     conventions.push(
-      '- Prettier owns formatting — run the format script instead of hand-formatting.'
+      '- Prettier owns formatting, so run the format script instead of hand-formatting.'
     );
   }
   if (facts.eslint) {
@@ -753,7 +753,7 @@ export function generateAgentsManagedContent(facts: ProjectFacts): string {
       '',
       `Run these from the project root with ${facts.packageManager}:`,
       '',
-      `- \`${facts.packageManager} install\` — install dependencies`
+      `- \`${facts.packageManager} install\`: install dependencies`
     );
     for (const script of facts.scripts) {
       const description =
@@ -763,7 +763,7 @@ export function generateAgentsManagedContent(facts: ProjectFacts): string {
               script.name as keyof typeof SCRIPT_DESCRIPTIONS
             ] ?? script.command;
       lines.push(
-        `- \`${scriptCommand(facts.packageManager, script.name)}\` — ${description}`
+        `- \`${scriptCommand(facts.packageManager, script.name)}\`: ${description}`
       );
     }
     lines.push('');
@@ -771,9 +771,9 @@ export function generateAgentsManagedContent(facts: ProjectFacts): string {
 
   const structure = [
     ...facts.folders.map(
-      (entry) => `- \`${entry.path}/\` — ${entry.description}`
+      (entry) => `- \`${entry.path}/\`: ${entry.description}`
     ),
-    ...facts.files.map((entry) => `- \`${entry.path}\` — ${entry.description}`),
+    ...facts.files.map((entry) => `- \`${entry.path}\`: ${entry.description}`),
   ];
   if (structure.length > 0) {
     lines.push('## Structure', '', ...structure, '');
@@ -1057,7 +1057,7 @@ export async function buildAiRulesPlan(
 
   if (tools.includes('cursor')) {
     plan.notes.push(
-      'Cursor reads AGENTS.md directly — no extra Cursor file is needed.'
+      'Cursor reads AGENTS.md directly, so no extra Cursor file is needed.'
     );
   }
   plan.notes.push(

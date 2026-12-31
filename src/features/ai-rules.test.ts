@@ -348,19 +348,19 @@ describe('AGENTS.md content generation', () => {
     await scaffoldSimpleProject(oxlintPath);
     await setLintScript(oxlintPath, 'oxlint');
     const oxlint = generateAgentsManagedContent(await factsFor(oxlintPath));
-    expect(oxlint).toContain('`npm run lint` — run oxlint');
+    expect(oxlint).toContain('`npm run lint`: run oxlint');
     expect(oxlint).not.toContain('run ESLint');
 
     const eslintPath = path.join(tempDir, 'lint-eslint');
     await scaffoldSimpleProject(eslintPath);
     const eslint = generateAgentsManagedContent(await factsFor(eslintPath));
-    expect(eslint).toContain('`npm run lint` — run ESLint');
+    expect(eslint).toContain('`npm run lint`: run ESLint');
 
     const otherPath = path.join(tempDir, 'lint-other');
     await scaffoldSimpleProject(otherPath);
     await setLintScript(otherPath, 'biome check');
     const other = generateAgentsManagedContent(await factsFor(otherPath));
-    expect(other).toContain('`npm run lint` — run the linter');
+    expect(other).toContain('`npm run lint`: run the linter');
     expect(other).not.toContain('run ESLint');
     expect(other).not.toContain('run oxlint');
   });
@@ -798,7 +798,7 @@ describe('AGENTS.md auto-refresh', () => {
     const projectPath = path.join(tempDir, 'refresh-lint');
     await scaffoldSimpleProject(projectPath);
     const seeded = await seedAgentsFile(projectPath);
-    expect(seeded).toContain('`npm run lint` — run ESLint');
+    expect(seeded).toContain('`npm run lint`: run ESLint');
 
     // The project now runs Oxlint, like create-vite's default React template.
     await setLintScript(projectPath, 'oxlint');
@@ -813,7 +813,7 @@ describe('AGENTS.md auto-refresh', () => {
 
     expect(result.status).toBe('applied');
     const after = await fs.readFile(path.join(projectPath, AGENTS_PATH), 'utf-8');
-    expect(after).toContain('`npm run lint` — run oxlint');
+    expect(after).toContain('`npm run lint`: run oxlint');
     expect(after).not.toContain('run ESLint');
     expect(after.startsWith('# My notes')).toBe(true);
 

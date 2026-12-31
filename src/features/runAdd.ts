@@ -254,7 +254,7 @@ export async function runAdd(options: RunAddOptions): Promise<RunAddResult> {
           false
         );
         if (!proceed) {
-          output('Cancelled — no changes made.');
+          output('Cancelled. No changes were made.');
           return { status: 'aborted', exitCode: 0 };
         }
       }
@@ -302,7 +302,7 @@ export async function runAdd(options: RunAddOptions): Promise<RunAddResult> {
   // A dry run only previews, even when every target would be skipped, so it
   // stays a successful command.
   if (options.dryRun) {
-    output(chalk.cyan('Dry run — nothing was written and nothing was installed.'));
+    output(chalk.cyan('Dry run: nothing was written and nothing was installed.'));
     return { status: 'dry-run', exitCode: 0, plan };
   }
 
@@ -327,7 +327,7 @@ export async function runAdd(options: RunAddOptions): Promise<RunAddResult> {
 
     output(
       chalk.yellow(
-        'Nothing was written — the devboiler-managed files were left untouched.'
+        'Nothing was written. The devboiler-managed files were left untouched.'
       )
     );
     return { status: 'already-present', exitCode: 0, plan };
@@ -336,7 +336,7 @@ export async function runAdd(options: RunAddOptions): Promise<RunAddResult> {
   if (!options.yes) {
     const proceed = await confirm('Apply these changes?', false);
     if (!proceed) {
-      output('Cancelled — no changes made.');
+      output('Cancelled. No changes were made.');
       return { status: 'aborted', exitCode: 0, plan };
     }
   }

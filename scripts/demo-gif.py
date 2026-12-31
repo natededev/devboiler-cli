@@ -405,7 +405,7 @@ def main() -> None:
         # Fail loudly if the recorded run stops showing what the README claims.
         plain = "\n".join(ANSI_SGR.sub("", line) for line in output_lines)
         for expected in ("Feature: Tailwind CSS", "AGENTS.md", "--- a/vite.config.ts",
-                         "Dry run — nothing was written"):
+                         "Dry run: nothing was written"):
             if expected not in plain:
                 raise SystemExit(f"unexpected dry-run output: missing {expected!r}")
 
@@ -458,25 +458,27 @@ def main() -> None:
         frames: list[tuple[Image.Image, int]] = []
 
         # 1. Type the command in the prompt (two characters per frame keeps the
-        #    GIF small without losing the typing feel).
+        #    GIF small without losing the typing feel; 120 ms per step keeps the
+        #    typing calm enough to follow).
         typed_lengths = list(range(2, len(COMMAND) + 1, 2))
         if typed_lengths[-1] != len(COMMAND):
             typed_lengths.append(len(COMMAND))
         for length in typed_lengths:
-            frames.append((frame(COMMAND[:length], 0, True, show_output=False), 60))
+            frames.append((frame(COMMAND[:length], 0, True, show_output=False), 120))
         frames.append((frame(COMMAND, 0, True, show_output=False), 300))
 
         # 2. The command finishes and the full preview appears in one block.
         frames.append((frame(COMMAND, 0, False), 5600))
 
-        # 3. Scroll to the AGENTS.md hunk and the closing dry-run line.
+        # 3. Scroll to the AGENTS.md hunk and the closing dry-run line, slowly
+        #    enough that each step can actually be read.
         scroll_max = max(0, (1 + len(rows) - VIEWPORT_ROWS) * LINE_HEIGHT)
         steps = 9
         for step in range(1, steps + 1):
-            frames.append((frame(COMMAND, int(scroll_max * step / steps), False), 70))
+            frames.append((frame(COMMAND, int(scroll_max * step / steps), False), 400))
 
-        # 4. Hold the end of the transcript.
-        frames.append((frame(COMMAND, scroll_max, False), 6200))
+        # 4. Hold the end of the transcript for a few seconds.
+        frames.append((frame(COMMAND, scroll_max, False), 3000))
 
         destination = Path(args.out).resolve()
         save_gif(frames, destination)

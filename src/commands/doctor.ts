@@ -156,7 +156,7 @@ async function checkNodeVersion(): Promise<DoctorCheckResult> {
   return {
     name: 'Node.js',
     passed: false,
-    message: `${version} (< ${MINIMUM_NODE_VERSION}) — upgrade required (https://nodejs.org/en/download)`,
+    message: `${version} (< ${MINIMUM_NODE_VERSION}); upgrade required (https://nodejs.org/en/download)`,
   };
 }
 
@@ -184,7 +184,7 @@ async function checkPackageManager(name: string): Promise<DoctorCheckResult> {
   return {
     name,
     passed: false,
-    message: `not found — install at ${installUrl}`,
+    message: `not found; install at ${installUrl}`,
   };
 }
 
@@ -206,7 +206,7 @@ async function checkGit(): Promise<DoctorCheckResult> {
   return {
     name: 'git',
     passed: false,
-    message: 'not found — install at https://git-scm.com',
+    message: 'not found; install at https://git-scm.com',
   };
 }
 
@@ -276,7 +276,7 @@ function renderDashboard(findings: DoctorFinding[]): void {
   } else if (optionalMissing.length > 0) {
     logger.success('Environment is ready for scaffolding!');
     logger.warning(
-      'Some optional tools are missing — install them (see the URLs above) if you plan to use them.'
+      'Some optional tools are missing. Install them (see the URLs above) if you plan to use them.'
     );
   } else {
     logger.success('Environment is fully prepped for scaffolding!');

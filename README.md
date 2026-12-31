@@ -26,7 +26,7 @@ The prompts ask for:
 
 1. a project name
 2. a package manager (npm, pnpm or yarn)
-3. four optional features — Tailwind CSS, Zustand, React Router, ESLint + Prettier
+3. four optional features: Tailwind CSS, Zustand, React Router, ESLint + Prettier
 4. whether to generate AI instruction files, and for which tools
 
 For a non-interactive run:
@@ -56,7 +56,7 @@ cd my-existing-app
 npx devboiler add tailwind
 ```
 
-The current folder must contain a `package.json` that lists `react` and `vite` (in `dependencies` or `devDependencies`) — the same stack `create` produces. The package manager comes from the lockfile (`package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`), falling back to npm; `-p` overrides it. Outside such a project the command stops with a clear message and exit code 1.
+The current folder must contain a `package.json` that lists `react` and `vite` (in `dependencies` or `devDependencies`), the same stack `create` produces. The package manager comes from the lockfile (`package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`), falling back to npm; `-p` overrides it. Outside such a project the command stops with a clear message and exit code 1.
 
 A run goes like this:
 
@@ -112,13 +112,13 @@ npx devboiler add ai-rules --tools claude,gemini,copilot,cline
 
 The generated block is built from what the project actually contains (during `add`, from the project after the planned change):
 
-- **Stack** — React and Vite majors, TypeScript (with strict mode when enabled), Tailwind v4, Zustand, React Router, Prettier, ESLint. A bullet only appears when the package or config is there, or is part of the change being applied.
-- **Commands** — the `dev`, `build`, `lint`, `format`, `test` and `preview` scripts, with the detected package manager, and only when they exist in `package.json`. The `lint` line names the tool the script runs: `run oxlint`, `run ESLint`, or `run the linter` when the command is neither.
-- **Structure** — only folders and files that exist.
-- **Conventions** — only what is configured, for example the `@/` alias or the Tailwind plugin.
-- **Rules for the assistant** — run the build and lint before declaring a task done, do not add dependencies without asking, do not edit lockfiles by hand, keep changes small.
+- **Stack:** React and Vite majors, TypeScript (with strict mode when enabled), Tailwind v4, Zustand, React Router, Prettier, ESLint. A bullet only appears when the package or config is there, or is part of the change being applied.
+- **Commands:** the `dev`, `build`, `lint`, `format`, `test` and `preview` scripts, with the detected package manager, and only when they exist in `package.json`. The `lint` line names the tool the script runs: `run oxlint`, `run ESLint`, or `run the linter` when the command is neither.
+- **Structure:** only folders and files that exist.
+- **Conventions:** only what is configured, for example the `@/` alias or the Tailwind plugin.
+- **Rules for the assistant:** run the build and lint before declaring a task done, do not add dependencies without asking, do not edit lockfiles by hand, keep changes small.
 
-**Refreshing.** Re-run `devboiler add ai-rules` to regenerate the files. Adding any other feature also refreshes every devboiler-managed block that already exists (`AGENTS.md` and the tool files, when they have a valid one) in the same preview, confirmation and transaction — so the Cline mirror and `AGENTS.md` never drift apart.
+**Refreshing.** Re-run `devboiler add ai-rules` to regenerate the files. Adding any other feature also refreshes every devboiler-managed block that already exists (`AGENTS.md` and the tool files, when they have a valid one) in the same preview, confirmation and transaction, so the Cline mirror and `AGENTS.md` never drift apart.
 
 **Editing safely.** A generated file is split by `<!-- devboiler:begin -->` and `<!-- devboiler:end -->`. Everything outside those markers belongs to you: the title, the intro, and the `AGENTS.md` "Project overview" section are written once and never touched again. Everything between the markers is generated and replaced on refresh.
 
@@ -128,7 +128,7 @@ The generated block is built from what the project actually contains (during `ad
 
 ## Check a project with `doctor`
 
-`devboiler doctor` checks the machine (Node.js, npm, pnpm, yarn, git) and — when the current folder is a Vite + React project — five things about the project itself:
+`devboiler doctor` checks the machine (Node.js, npm, pnpm, yarn, git) and, when the current folder is a Vite + React project, five things about the project itself:
 
 | Check | Passes when |
 | --- | --- |
@@ -136,13 +136,13 @@ The generated block is built from what the project actually contains (during `ad
 | AI rule markers | each instruction file has exactly one `<!-- devboiler:begin -->` / `<!-- devboiler:end -->` pair |
 | Single lockfile | at most one of `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` exists |
 | Tailwind wiring | Tailwind v4 is installed, `@tailwindcss/vite` is registered in the Vite config, and the entry stylesheet imports Tailwind |
-| Alias in sync | `@/` is declared in both the `tsconfig` `paths` and Vite `resolve.alias` — or in neither |
+| Alias in sync | `@/` is declared in both the `tsconfig` `paths` and Vite `resolve.alias`, or in neither |
 
-The lockfile prompt never picks a package manager for you. When `package.json` declares one (`"packageManager": "pnpm@9.1.0"`), the prompt keeps that manager's lockfile and deletes the others; when it does not, the prompt tells your agent to ask which package manager you want **before** deleting any lockfile and to record the answer in `package.json`. A lockfile that happens to exist — `package-lock.json`, for example — is not treated as a choice.
+The lockfile prompt never picks a package manager for you. When `package.json` declares one (`"packageManager": "pnpm@9.1.0"`), the prompt keeps that manager's lockfile and deletes the others; when it does not, the prompt tells your agent to ask which package manager you want **before** deleting any lockfile and to record the answer in `package.json`. A lockfile that happens to exist (`package-lock.json`, for example) is not treated as a choice.
 
 Each finding comes with a plain explanation and a ready-to-paste prompt for a coding agent. doctor never fixes anything itself: it writes no file, installs nothing, and only runs the read-only probes it needs (`where`/`which` and `--version`).
 
-When a config cannot be read reliably the check says `could not check` instead of guessing — an unreadable `vite.config.ts`, for example, or a project whose `src/main.tsx` imports no stylesheet, so the entry stylesheet cannot be confirmed. A Tailwind setup that deliberately uses PostCSS (`tailwindcss` v3, or `@tailwindcss/postcss`) is reported as not applicable rather than flagged, and so is a project that resolves `@/` through `vite-tsconfig-paths`. In that case the last line of the report says how many project checks could not be checked (`1 of 5 project checks could not be checked`) — doctor never counts them as passes.
+When a config cannot be read reliably the check says `could not check` instead of guessing: an unreadable `vite.config.ts`, for example, or a project whose `src/main.tsx` imports no stylesheet, so the entry stylesheet cannot be confirmed. A Tailwind setup that deliberately uses PostCSS (`tailwindcss` v3, or `@tailwindcss/postcss`) is reported as not applicable rather than flagged, and so is a project that resolves `@/` through `vite-tsconfig-paths`. In that case the last line of the report says how many project checks could not be checked (`1 of 5 project checks could not be checked`), and doctor never counts them as passes.
 
 ```bash
 devboiler doctor            # human-readable report with fix prompts
@@ -158,18 +158,18 @@ The JSON payload has a stable shape: `schemaVersion`, `project` (`root`, `isVite
 
 Statuses are `pass`, `warn` (a missing optional tool), `fail`, `could-not-check` and `not-applicable`. Outside a Vite + React project the five project checks are reported as `not-applicable`, and the human-readable output is exactly what it was in 1.3.x.
 
-**Exit codes:** `0` when there are no problems, `1` when at least one check failed. `warn`, `could-not-check` and `not-applicable` do not change the exit code — doctor fails only for problems it could verify.
+**Exit codes:** `0` when there are no problems, `1` when at least one check failed. `warn`, `could-not-check` and `not-applicable` do not change the exit code; doctor fails only for problems it could verify.
 
 ## What devboiler will not do
 
-- **Install packages you did not ask for.** Installs cover the template's own dependencies plus the features you select — nothing else.
+- **Install packages you did not ask for.** Installs cover the template's own dependencies plus the features you select, and nothing else.
 - **Write files before showing you the plan in `add`.** The preview comes first, and `--dry-run` stops after it: nothing is written or installed.
 - **Overwrite the example files it would create.** The Zustand store and the router file are only created when they are missing; an existing target is refused and the run rolls back.
 - **Change your own text in the AI files.** Only the text between the `<!-- devboiler:begin -->` and `<!-- devboiler:end -->` markers is generated; everything outside them is yours. A file with broken markers is left byte-identical.
 - **Edit a config it cannot parse.** A `vite.config.ts` without a plain `plugins: [...]` array is skipped and the lines to add are printed; an ESLint config without `export default`, or one that already has an `eslint.config.base.*`, is left alone.
 - **Restore `node_modules` after a failed run.** A rollback restores the files it changed (including `package.json` and the lockfiles) and deletes the files the run created, then prints that `node_modules` may need a re-install.
 - **Change anything when it checks a project.** `devboiler doctor` writes no file, installs nothing and spawns no package manager: it reads the project and prints findings with fix prompts for you (or your agent) to apply.
-- **Run a git command that changes your repository.** The only git commands it runs are `git --version`, `git rev-parse --is-inside-work-tree` and `git status --porcelain` — none of them change anything: there is no commit, checkout, reset or push.
+- **Run a git command that changes your repository.** The only git commands it runs are `git --version`, `git rev-parse --is-inside-work-tree` and `git status --porcelain`. None of them change anything: there is no commit, checkout, reset or push.
 - **Send your code or usage data anywhere.** There is no HTTP client and no telemetry; network traffic comes only from the package-manager processes it spawns.
 - **Install anything globally.** `create` runs `create-vite` through npx, `pnpm dlx` or `yarn dlx`, and `add` runs your project's package manager inside the project.
 
@@ -259,7 +259,7 @@ It needs Node.js, npm (it packs and installs the CLI and downloads `create-vite`
 
 ## Security
 
-Please report vulnerabilities privately — see [SECURITY.md](SECURITY.md) or open a private advisory at <https://github.com/natededev/devboiler-cli/security/advisories/new>. Do not open a public issue for a security problem.
+Please report vulnerabilities privately; see [SECURITY.md](SECURITY.md) or open a private advisory at <https://github.com/natededev/devboiler-cli/security/advisories/new>. Do not open a public issue for a security problem.
 
 ## License
 

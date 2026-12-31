@@ -144,7 +144,7 @@ export function projectVerdict(findings: DoctorFinding[]): DoctorVerdict {
       level: 'error',
       message: `${failed} project check${
         failed === 1 ? '' : 's'
-      } failed${uncheckedPart} — doctor changed nothing; hand each fix prompt above to your coding agent.`,
+      } failed${uncheckedPart}. doctor changed nothing; hand each fix prompt above to your coding agent.`,
     };
   }
 
@@ -153,7 +153,7 @@ export function projectVerdict(findings: DoctorFinding[]): DoctorVerdict {
       level: 'warning',
       message: `${unchecked} of ${total} project check${
         total === 1 ? '' : 's'
-      } could not be checked — see the rows marked "could not check"; doctor does not count them as passes.`,
+      } could not be checked. See the rows marked "could not check"; doctor does not count them as passes.`,
     };
   }
 
